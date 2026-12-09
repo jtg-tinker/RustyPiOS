@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+
+[workspace.dependencies]
+rros-theme = { path = "crates/rros-theme" }
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software"] }
+slint-build = "1.19.1"
+smithay = { version = "0.7.0", default-features = false, features = [
+    "backend_drm", "backend_gbm", "backend_egl", "backend_libinput", "backend_udev",
+    "backend_session_libseat", "backend_winit", "renderer_gl", "renderer_glow",
+    "wayland_frontend", "desktop", "use_system_lib",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "abort"

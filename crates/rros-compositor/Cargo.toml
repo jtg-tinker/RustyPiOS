@@ -1,0 +1,8 @@
+[package]
+name = "rros-compositor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+smithay.workspace = true

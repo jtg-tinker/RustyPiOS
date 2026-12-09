@@ -1,0 +1,53 @@
+import { Theme } from "theme.slint";
+
+component PanelButton inherits Rectangle {
+    in property <string> label;
+    callback clicked;
+    width: max(Theme.panel-height, txt.preferred-width + 2 * Theme.spacing);
+    border-radius: Theme.radius;
+    background: ta.has-hover || ta.pressed ? Theme.surface-hover : transparent;
+    txt := Text {
+        text: root.label;
+        color: Theme.text;
+        font-size: Theme.font-size;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Panel inherits Window {
+    in property <string> clock;
+    in-out property <bool> dark <=> Theme.dark;
+    in-out property <bool> touch <=> Theme.touch;
+    callback launcher-clicked;
+
+    title: "RaspberryRustOS Panel";
+    preferred-width: 1024px;
+    height: Theme.panel-height;
+    background: Theme.surface;
+    default-font-size: Theme.font-size;
+
+    HorizontalLayout {
+        padding: 4px;
+        spacing: Theme.spacing;
+        PanelButton {
+            label: "Apps";
+            clicked => { root.launcher-clicked(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        PanelButton {
+            label: root.dark ? "Light" : "Dark";
+            clicked => { root.dark = !root.dark; }
+        }
+        PanelButton {
+            label: root.touch ? "Mouse" : "Touch";
+            clicked => { root.touch = !root.touch; }
+        }
+        Text {
+            text: root.clock;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+    }
+}

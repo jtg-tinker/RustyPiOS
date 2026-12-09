@@ -1,0 +1,17 @@
+export global Theme {
+    in-out property <bool> dark: true;
+    in-out property <bool> touch: false;
+
+    out property <brush> background: dark ? #1e1e22 : #f2f2f4;
+    out property <brush> surface: dark ? #2b2b31 : #ffffff;
+    out property <brush> surface-hover: dark ? #3a3a42 : #e4e4ea;
+    out property <brush> text: dark ? #f0f0f3 : #1c1c20;
+    out property <brush> text-muted: dark ? #a0a0aa : #60606a;
+    out property <brush> accent: #e95420;
+
+    out property <length> panel-height: touch ? 64px : 48px;
+    out property <length> icon-size: touch ? 48px : 32px;
+    out property <length> spacing: touch ? 12px : 8px;
+    out property <length> radius: 8px;
+    out property <length> font-size: touch ? 18px : 14px;
+}
