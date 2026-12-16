@@ -10,20 +10,11 @@ use smithay::{
         drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, GbmBufferedSurface},
         egl::{EGLContext, EGLDisplay},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
-        renderer::{
-            Bind, ImportDma,
-            damage::OutputDamageTracker,
-            element::{
-                Kind,
-                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
-            },
-            gles::GlesRenderer,
-        },
+        renderer::{Bind, ImportDma, damage::OutputDamageTracker, gles::GlesRenderer},
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
         udev::{all_gpus, primary_gpu},
     },
     delegate_dmabuf,
-    desktop::space::render_output,
     output::{Mode as WlMode, Output, PhysicalProperties},
     reexports::{
         calloop::{
@@ -40,9 +31,11 @@ use smithay::{
     },
 };
 
-use crate::{CalloopData, Rros};
+use crate::{
+    CalloopData, Rros,
+    render::{CLEAR_COLOR, output_elements},
+};
 
-const CLEAR_COLOR: [f32; 4] = [0.12, 0.12, 0.14, 1.0];
 const IDLE_RECHECK: Duration = Duration::from_millis(16);
 
 pub struct Kms {
@@ -52,7 +45,6 @@ pub struct Kms {
     surface: GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, ()>,
     output: Output,
     damage_tracker: OutputDamageTracker,
-    cursor: MemoryRenderBuffer,
     dmabuf_state: DmabufState,
     _dmabuf_global: DmabufGlobal,
     active: bool,
@@ -168,7 +160,6 @@ pub fn init_kms(
         surface,
         damage_tracker: OutputDamageTracker::from_output(&output),
         output,
-        cursor: cursor_buffer(),
         dmabuf_state,
         _dmabuf_global: dmabuf_global,
         active: true,
@@ -256,36 +247,6 @@ fn pick_connector(drm: &DrmDevice) -> Option<(connector::Info, crtc::Handle, Mod
         })
 }
 
-fn cursor_buffer() -> MemoryRenderBuffer {
-    const W: i32 = 13;
-    const H: i32 = 19;
-    let inside = |x: i32, y: i32| x >= 0 && y >= 0 && x <= y && y * 11 <= 17 * 11 - x * 6;
-    let mut pixels = Vec::with_capacity((W * H * 4) as usize);
-    for y in 0..H {
-        for x in 0..W {
-            let (px, py) = (x - 1, y - 1);
-            let fill = inside(px, py);
-            let edge = !fill
-                && [(-1, 0), (1, 0), (0, -1), (0, 1)]
-                    .iter()
-                    .any(|(dx, dy)| inside(px + dx, py + dy));
-            pixels.extend_from_slice(match (fill, edge) {
-                (true, _) => &[0xff, 0xff, 0xff, 0xff],
-                (_, true) => &[0x00, 0x00, 0x00, 0xff],
-                _ => &[0x00, 0x00, 0x00, 0x00],
-            });
-        }
-    }
-    MemoryRenderBuffer::from_slice(
-        &pixels,
-        Fourcc::Argb8888,
-        (W, H),
-        1,
-        Transform::Normal,
-        None,
-    )
-}
-
 impl Rros {
     pub fn render_kms(&mut self) {
         let Some(kms) = self.kms.as_mut() else {
@@ -298,26 +259,20 @@ impl Rros {
         let pointer_location = self.seat.get_pointer().unwrap().current_location();
         let queued = (|| -> Result<bool, Box<dyn Error>> {
             let (mut dmabuf, age) = kms.surface.next_buffer()?;
-            let cursor = MemoryRenderBufferRenderElement::from_buffer(
+            let elements = output_elements(
                 &mut kms.renderer,
-                pointer_location.to_physical(1.0),
-                &kms.cursor,
-                None,
-                None,
-                None,
-                Kind::Cursor,
+                &self.space,
+                &kms.output,
+                &self.wallpaper,
+                Some((&self.cursor, pointer_location)),
             )?;
             let (damage, sync) = {
                 let mut framebuffer = kms.renderer.bind(&mut dmabuf)?;
-                let result = render_output::<_, MemoryRenderBufferRenderElement<GlesRenderer>, _, _>(
-                    &kms.output,
+                let result = kms.damage_tracker.render_output(
                     &mut kms.renderer,
                     &mut framebuffer,
-                    1.0,
                     age as usize,
-                    [&self.space],
-                    &[cursor],
-                    &mut kms.damage_tracker,
+                    &elements,
                     CLEAR_COLOR,
                 )?;
                 (result.damage.cloned(), result.sync)

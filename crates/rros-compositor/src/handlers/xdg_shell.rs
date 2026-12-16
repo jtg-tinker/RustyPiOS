@@ -1,8 +1,6 @@
 use smithay::{
     delegate_xdg_shell,
-    desktop::{
-        PopupKind, PopupManager, Space, Window, find_popup_root_surface, get_popup_toplevel_coords,
-    },
+    desktop::{PopupKind, Window, find_popup_root_surface, get_popup_toplevel_coords},
     input::{
         Seat,
         pointer::{Focus, GrabStartData as PointerGrabStartData},
@@ -15,12 +13,8 @@ use smithay::{
         },
     },
     utils::{Rectangle, Serial},
-    wayland::{
-        compositor::with_states,
-        shell::xdg::{
-            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
-            XdgToplevelSurfaceData,
-        },
+    wayland::shell::xdg::{
+        PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
     },
 };
 
@@ -36,7 +30,17 @@ impl XdgShellHandler for Rros {
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let window = Window::new_wayland_window(surface);
-        self.space.map_element(window, (0, 0), false);
+        let location = self.next_window_location();
+        self.space.map_element(window, location, false);
+        self.raise_panel();
+    }
+
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        self.set_maximized(&surface, true);
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        self.set_maximized(&surface, false);
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
@@ -157,28 +161,22 @@ fn check_grab(
 }
 
 /// Should be called on `WlSurface::commit`
-pub fn handle_commit(popups: &mut PopupManager, space: &Space<Window>, surface: &WlSurface) {
+pub fn handle_commit(state: &mut Rros, surface: &WlSurface) {
     // Handle toplevel commits.
-    if let Some(window) = space
+    let window = state
+        .space
         .elements()
         .find(|w| w.toplevel().unwrap().wl_surface() == surface)
-        .cloned()
-    {
-        let initial_configure_sent = with_states(surface, |states| {
-            states
-                .data_map
-                .get::<XdgToplevelSurfaceData>()
-                .unwrap()
-                .lock()
-                .unwrap()
-                .initial_configure_sent
-        });
-
-        if !initial_configure_sent {
+        .cloned();
+    if let Some(window) = window {
+        let first_commit = !window.toplevel().unwrap().is_initial_configure_sent();
+        state.arrange_toplevel(&window, first_commit);
+        if first_commit {
             window.toplevel().unwrap().send_configure();
         }
     }
 
+    let popups = &mut state.popups;
     // Handle popup commits.
     popups.commit(surface);
     if let Some(popup) = popups.find_popup(surface) {

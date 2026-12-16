@@ -9,6 +9,10 @@ mod input;
 #[cfg(target_os = "linux")]
 mod kms;
 #[cfg(target_os = "linux")]
+mod render;
+#[cfg(target_os = "linux")]
+mod shell;
+#[cfg(target_os = "linux")]
 mod state;
 #[cfg(target_os = "linux")]
 mod winit;

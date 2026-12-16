@@ -1,6 +1,7 @@
 use std::{ffi::OsString, sync::Arc};
 
 use smithay::{
+    backend::renderer::element::memory::MemoryRenderBuffer,
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
     input::{Seat, SeatState},
     reexports::{
@@ -35,6 +36,10 @@ pub struct Rros {
     pub loop_signal: LoopSignal,
     pub loop_handle: LoopHandle<'static, CalloopData>,
     pub kms: Option<crate::kms::Kms>,
+    pub wallpaper: MemoryRenderBuffer,
+    pub cursor: MemoryRenderBuffer,
+    pub windows_opened: u32,
+    pub panel_fixups: u8,
 
     // Smithay State
     pub compositor_state: CompositorState,
@@ -94,6 +99,10 @@ impl Rros {
             loop_signal,
             loop_handle: event_loop.handle(),
             kms: None,
+            wallpaper: crate::render::wallpaper_buffer(),
+            cursor: crate::render::cursor_buffer(),
+            windows_opened: 0,
+            panel_fixups: 0,
             socket_name,
 
             compositor_state,

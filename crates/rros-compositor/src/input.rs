@@ -239,7 +239,10 @@ impl Rros {
     fn focus_window_at(&mut self, pos: Point<f64, Logical>, serial: Serial) {
         let keyboard = self.seat.get_keyboard().unwrap();
         if let Some(window) = self.space.element_under(pos).map(|(w, _)| w.clone()) {
-            self.space.raise_element(&window, true);
+            if !crate::shell::is_panel(&window) {
+                self.space.raise_element(&window, true);
+                self.raise_panel();
+            }
             keyboard.set_focus(
                 self,
                 Some(window.toplevel().unwrap().wl_surface().clone()),

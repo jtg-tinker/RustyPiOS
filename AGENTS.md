@@ -46,6 +46,15 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - Slint has no built-in wlr-layer-shell. Shell surfaces are ordinary xdg toplevels that the
   compositor recognises by app ID (`org.rros.*`) and places itself.
 - New system libraries needed at build time go in `tools/Dockerfile`.
+- Shell surfaces: `shell.rs` in the compositor finds the panel by app ID `org.rros.Panel`, configures it to the
+  output width and the height from its xdg max_size, and keeps it on the bottom edge above other windows.
+  Slint resizes itself back to its preferred size shortly after showing, so the compositor re-sends the
+  configure when the committed geometry differs (bounded by `MAX_PANEL_FIXUPS`).
+- Shell windows use Slint `no-frame: true`; ordinary apps draw their own title bars (no xdg-decoration yet).
+- Wallpaper is a gradient drawn by the compositor from a 1x256 texture (`render.rs`), not a client surface, to
+  save memory. Render order is built by hand in `output_elements`: cursor, windows, wallpaper.
+- Test a normal app inside the compositor on the Pi with e.g.
+  `sh rros/run-kms.sh 14 "/usr/local/bin/rros-shell & sleep 3; GDK_BACKEND=wayland lxterminal"`.
 - Target is arm64 (matches the test Pi). 32-bit armhf cross-build was tried and works but is not used.
 - Pi 3B GPU (VC4) is OpenGL ES 2.0 only: always request GLES (2, 0) contexts, never Smithay's default (3, 0).
 - `slint::set_xdg_app_id` must be called after the first component is created.
