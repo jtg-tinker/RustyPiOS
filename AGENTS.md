@@ -6,7 +6,9 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 
 ## Layout
 - `crates/rros-compositor` - Wayland compositor (Smithay; Linux only, stub on macOS). Started from
-  Smithay's `smallvil` example (MIT, see `LICENSE-smithay.txt`); currently nested (winit) backend only
+  Smithay's `smallvil` example (MIT, see `LICENSE-smithay.txt`). Two backends: `winit.rs` (nested window,
+  default when `WAYLAND_DISPLAY`/`DISPLAY` is set, or `--nested`) and `kms.rs` (direct DRM/KMS + libinput via
+  libseat, `--kms`). KMS backend drives one output (first connected connector) for now
 - `crates/rros-shell` - taskbar/launcher/OSK (Slint)
 - `crates/rros-theme` - shared `ui/theme.slint` (dark/light, mouse/touch metrics); other crates
   add `rros_theme::UI_DIR` to their slint-build include paths
@@ -28,6 +30,13 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - Run nested on the Pi's existing desktop (labwc) over SSH and screenshot it:
   `export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0; /usr/local/bin/rros-compositor -c /usr/local/bin/rros-shell`
   then `grim /tmp/shot.png`
+- Run directly on the Pi's screen: copy `tools/pi-run-kms.sh` to the Pi and run `sh pi-run-kms.sh 12`. It switches
+  to VT 8, starts the compositor as a logind session via `systemd-run -p PAMName=login -p TTYPath=/dev/tty8`,
+  captures `/tmp/rros-kms.png` with ffmpeg kmsgrab, then returns to the desktop on VT 7. The VT must be active
+  before the compositor starts or it cannot become DRM master.
+- `RROS_LINEAR_SCANOUT=1` forces linear scanout buffers; needed for kmsgrab screenshots (VC4's default tiled
+  buffers capture as garbage). Not for normal use.
+- In the compositor: Ctrl+Alt+Backspace quits, Ctrl+Alt+Fn switches VT.
 
 ## Test Pi
 - Pi 3B Rev 1.2, Raspberry Pi OS desktop 64-bit (Debian 13 trixie, arm64), HDMI 1920x1080, passwordless sudo.
@@ -40,5 +49,7 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - Target is arm64 (matches the test Pi). 32-bit armhf cross-build was tried and works but is not used.
 - Pi 3B GPU (VC4) is OpenGL ES 2.0 only: always request GLES (2, 0) contexts, never Smithay's default (3, 0).
 - `slint::set_xdg_app_id` must be called after the first component is created.
-- Memory watch: nested on the Pi, rros-shell was ~150 MB RSS (76 MB private) and rros-compositor ~77 MB RSS
-  (20 MB private). Shell needs trimming (renderer choice, client-side decorations).
+- Clients only get GPU rendering if the compositor offers linux-dmabuf with feedback (KMS backend does; the
+  nested backend is shm-only, so clients fall back to software GL and use far more memory).
+- Memory on the Pi under the KMS backend: rros-shell ~103 MB RSS (40 MB private), rros-compositor ~82 MB RSS
+  (21 MB private), idle CPU ~1%. Shell still needs trimming (renderer choice, client-side decorations).

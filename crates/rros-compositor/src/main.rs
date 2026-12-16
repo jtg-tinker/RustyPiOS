@@ -7,6 +7,8 @@ mod handlers;
 #[cfg(target_os = "linux")]
 mod input;
 #[cfg(target_os = "linux")]
+mod kms;
+#[cfg(target_os = "linux")]
 mod state;
 #[cfg(target_os = "linux")]
 mod winit;
@@ -30,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing_subscriber::fmt().init();
     }
 
-    let mut event_loop: EventLoop<CalloopData> = EventLoop::try_new()?;
+    let mut event_loop: EventLoop<'static, CalloopData> = EventLoop::try_new()?;
 
     let display: Display<Rros> = Display::new()?;
     let display_handle = display.handle();
@@ -41,7 +43,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         display_handle,
     };
 
-    crate::winit::init_winit(&mut event_loop, &mut data)?;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let nested = match args
+        .iter()
+        .find(|arg| matches!(arg.as_str(), "--nested" | "--kms"))
+    {
+        Some(flag) => flag == "--nested",
+        None => {
+            std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some()
+        }
+    };
+    if nested {
+        crate::winit::init_winit(&mut event_loop, &mut data)?;
+    } else {
+        crate::kms::init_kms(&mut event_loop, &mut data)?;
+    }
 
     let socket_name = data.state.socket_name.clone();
     tracing::info!(
@@ -49,9 +65,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         socket_name.to_string_lossy()
     );
 
-    let mut args = std::env::args().skip(1);
+    let mut args = args.into_iter();
     while let Some(flag) = args.next() {
-        if let ("-c" | "--command", Some(command)) = (flag.as_str(), args.next()) {
+        if matches!(flag.as_str(), "-c" | "--command")
+            && let Some(command) = args.next()
+        {
             let spawned = std::process::Command::new("sh")
                 .args(["-c", &command])
                 .env("WAYLAND_DISPLAY", &socket_name)
@@ -62,7 +80,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    event_loop.run(None, &mut data, move |_| {})?;
+    event_loop.run(None, &mut data, move |data| {
+        let _ = data.display_handle.flush_clients();
+    })?;
 
     Ok(())
 }

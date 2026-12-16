@@ -1,14 +1,19 @@
 use smithay::{
-    backend::input::{
-        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-        KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+    backend::{
+        input::{
+            AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
+            KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+            TouchEvent,
+        },
+        session::Session,
     },
     input::{
-        keyboard::FilterResult,
+        keyboard::{FilterResult, Keysym},
         pointer::{AxisFrame, ButtonEvent, MotionEvent},
+        touch,
     },
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::SERIAL_COUNTER,
+    utils::{Logical, Point, SERIAL_COUNTER, Serial},
 };
 
 use crate::state::Rros;
@@ -19,17 +24,128 @@ impl Rros {
             InputEvent::Keyboard { event, .. } => {
                 let serial = SERIAL_COUNTER.next_serial();
                 let time = Event::time_msec(&event);
+                let pressed = event.state() == KeyState::Pressed;
 
-                self.seat.get_keyboard().unwrap().input::<(), _>(
+                let action = self.seat.get_keyboard().unwrap().input(
                     self,
                     event.key_code(),
                     event.state(),
                     serial,
                     time,
-                    |_, _, _| FilterResult::Forward,
+                    |_, modifiers, handle| {
+                        let keysym = handle.modified_sym();
+                        if !pressed {
+                            FilterResult::Forward
+                        } else if modifiers.ctrl && modifiers.alt && keysym == Keysym::BackSpace {
+                            FilterResult::Intercept(KeyAction::Quit)
+                        } else if (Keysym::XF86_Switch_VT_1.raw()..=Keysym::XF86_Switch_VT_12.raw())
+                            .contains(&keysym.raw())
+                        {
+                            FilterResult::Intercept(KeyAction::SwitchVt(
+                                (keysym.raw() - Keysym::XF86_Switch_VT_1.raw() + 1) as i32,
+                            ))
+                        } else {
+                            FilterResult::Forward
+                        }
+                    },
+                );
+                match action {
+                    Some(KeyAction::Quit) => self.loop_signal.stop(),
+                    Some(KeyAction::SwitchVt(vt)) => {
+                        if let Some(kms) = self.kms.as_mut()
+                            && let Err(err) = kms.session.change_vt(vt)
+                        {
+                            tracing::warn!("failed to switch to vt {vt}: {err}");
+                        }
+                    }
+                    None => {}
+                }
+            }
+            InputEvent::PointerMotion { event, .. } => {
+                let pointer = self.seat.get_pointer().unwrap();
+                let mut pos = pointer.current_location() + event.delta();
+                if let Some(geo) = self
+                    .space
+                    .outputs()
+                    .next()
+                    .and_then(|o| self.space.output_geometry(o))
+                {
+                    pos.x = pos
+                        .x
+                        .clamp(geo.loc.x as f64, (geo.loc.x + geo.size.w - 1) as f64);
+                    pos.y = pos
+                        .y
+                        .clamp(geo.loc.y as f64, (geo.loc.y + geo.size.h - 1) as f64);
+                }
+                let under = self.surface_under(pos);
+                pointer.motion(
+                    self,
+                    under,
+                    &MotionEvent {
+                        location: pos,
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time: event.time_msec(),
+                    },
+                );
+                pointer.frame(self);
+            }
+            InputEvent::TouchDown { event, .. } => {
+                let (Some(touch), Some(pos)) = (self.seat.get_touch(), self.touch_location(&event))
+                else {
+                    return;
+                };
+                let serial = SERIAL_COUNTER.next_serial();
+                self.focus_window_at(pos, serial);
+                let under = self.surface_under(pos);
+                touch.down(
+                    self,
+                    under,
+                    &touch::DownEvent {
+                        slot: event.slot(),
+                        location: pos,
+                        serial,
+                        time: event.time_msec(),
+                    },
                 );
             }
-            InputEvent::PointerMotion { .. } => {}
+            InputEvent::TouchMotion { event, .. } => {
+                let (Some(touch), Some(pos)) = (self.seat.get_touch(), self.touch_location(&event))
+                else {
+                    return;
+                };
+                let under = self.surface_under(pos);
+                touch.motion(
+                    self,
+                    under,
+                    &touch::MotionEvent {
+                        slot: event.slot(),
+                        location: pos,
+                        time: event.time_msec(),
+                    },
+                );
+            }
+            InputEvent::TouchUp { event, .. } => {
+                if let Some(touch) = self.seat.get_touch() {
+                    touch.up(
+                        self,
+                        &touch::UpEvent {
+                            slot: event.slot(),
+                            serial: SERIAL_COUNTER.next_serial(),
+                            time: event.time_msec(),
+                        },
+                    );
+                }
+            }
+            InputEvent::TouchFrame { .. } => {
+                if let Some(touch) = self.seat.get_touch() {
+                    touch.frame(self);
+                }
+            }
+            InputEvent::TouchCancel { .. } => {
+                if let Some(touch) = self.seat.get_touch() {
+                    touch.cancel(self);
+                }
+            }
             InputEvent::PointerMotionAbsolute { event, .. } => {
                 let output = self.space.outputs().next().unwrap();
 
@@ -56,8 +172,6 @@ impl Rros {
             }
             InputEvent::PointerButton { event, .. } => {
                 let pointer = self.seat.get_pointer().unwrap();
-                let keyboard = self.seat.get_keyboard().unwrap();
-
                 let serial = SERIAL_COUNTER.next_serial();
 
                 let button = event.button_code();
@@ -65,28 +179,8 @@ impl Rros {
                 let button_state = event.state();
 
                 if ButtonState::Pressed == button_state && !pointer.is_grabbed() {
-                    if let Some((window, _loc)) = self
-                        .space
-                        .element_under(pointer.current_location())
-                        .map(|(w, l)| (w.clone(), l))
-                    {
-                        self.space.raise_element(&window, true);
-                        keyboard.set_focus(
-                            self,
-                            Some(window.toplevel().unwrap().wl_surface().clone()),
-                            serial,
-                        );
-                        self.space.elements().for_each(|window| {
-                            window.toplevel().unwrap().send_pending_configure();
-                        });
-                    } else {
-                        self.space.elements().for_each(|window| {
-                            window.set_activated(false);
-                            window.toplevel().unwrap().send_pending_configure();
-                        });
-                        keyboard.set_focus(self, Option::<WlSurface>::None, serial);
-                    }
-                };
+                    self.focus_window_at(pointer.current_location(), serial);
+                }
 
                 pointer.button(
                     self,
@@ -141,4 +235,38 @@ impl Rros {
             _ => {}
         }
     }
+
+    fn focus_window_at(&mut self, pos: Point<f64, Logical>, serial: Serial) {
+        let keyboard = self.seat.get_keyboard().unwrap();
+        if let Some(window) = self.space.element_under(pos).map(|(w, _)| w.clone()) {
+            self.space.raise_element(&window, true);
+            keyboard.set_focus(
+                self,
+                Some(window.toplevel().unwrap().wl_surface().clone()),
+                serial,
+            );
+            self.space.elements().for_each(|window| {
+                window.toplevel().unwrap().send_pending_configure();
+            });
+        } else {
+            self.space.elements().for_each(|window| {
+                window.set_activated(false);
+                window.toplevel().unwrap().send_pending_configure();
+            });
+            keyboard.set_focus(self, Option::<WlSurface>::None, serial);
+        }
+    }
+
+    fn touch_location<B: InputBackend, E: AbsolutePositionEvent<B>>(
+        &self,
+        event: &E,
+    ) -> Option<Point<f64, Logical>> {
+        let geo = self.space.output_geometry(self.space.outputs().next()?)?;
+        Some(event.position_transformed(geo.size) + geo.loc.to_f64())
+    }
+}
+
+enum KeyAction {
+    Quit,
+    SwitchVt(i32),
 }

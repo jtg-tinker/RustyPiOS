@@ -20,7 +20,7 @@ use smithay::{
 use crate::{CalloopData, Rros};
 
 pub fn init_winit(
-    event_loop: &mut EventLoop<CalloopData>,
+    event_loop: &mut EventLoop<'static, CalloopData>,
     data: &mut CalloopData,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let display_handle = &mut data.display_handle;
