@@ -14,7 +14,7 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
   (window list snapshots out, `activate`/`toggle`/`close <id>` in). Has unit tests
 - `crates/rros-theme` - shared `ui/theme.slint` (dark/light, mouse/touch metrics); other crates
   add `rros_theme::UI_DIR` to their slint-build include paths
-- `image/` - OS image build (not started)
+- `image/` - OS image build (not started); `image/packages.txt` lists packages to bundle
 - `tools/` - build container, build and deploy scripts
 
 ## Dev environment
@@ -48,6 +48,9 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - Slint has no built-in wlr-layer-shell. Shell surfaces are ordinary xdg toplevels that the
   compositor recognises by app ID (`org.rros.*`) and places itself.
 - New system libraries needed at build time go in `tools/Dockerfile`.
+- Browser: Firefox (`firefox` from archive.raspberrypi.com), not Chromium, at the user's request. It runs as a
+  native Wayland client in rros-compositor with no extra flags. On the Pi 3B: ~15 s warm start (22 s first run),
+  one page takes ~490 MB system memory and pushes ~200 MB into swap.
 - Shell surfaces: all rros-shell windows use app ID `org.rros.Shell` (Slint's app ID is per process) and the
   compositor picks the role by title: `rros-panel` (full width, bottom edge, height from xdg max_size) or
   `rros-launcher` (fills the area above the panel). Shell windows stay stacked above apps and are excluded from

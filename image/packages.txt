@@ -1,0 +1,6 @@
+# Debian/Raspberry Pi OS packages installed into the RaspberryRustOS image, one per line.
+# The image build (not written yet) installs these with --no-install-recommends.
+
+# Web browser. Raspberry Pi's Firefox build (archive.raspberrypi.com), tuned for Pi hardware.
+# Chromium is deliberately not included.
+firefox
