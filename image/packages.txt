@@ -1,6 +1,26 @@
 # Debian/Raspberry Pi OS packages installed into the RaspberryRustOS image, one per line.
-# The image build (not written yet) installs these with --no-install-recommends.
+# Installed by image/inner-build.sh with --no-install-recommends.
 
-# Web browser. Raspberry Pi's Firefox build (archive.raspberrypi.com), tuned for Pi hardware.
-# Chromium is deliberately not included.
-firefox
+# Web browser. Raspberry Pi's Chromium build, tuned for Pi hardware.
+# Chosen over Firefox: ~2x faster cold start on Pi 3B (7.6s vs 15s measured),
+# leaves ~100MB more memory free. Firefox is deliberately not included.
+chromium
+
+# Terminal emulator (GTK3, runs natively on Wayland)
+lxterminal
+
+# Fonts: the Lite base has no fonts; Slint/GTK need these for text rendering
+fonts-dejavu-core
+
+# Compositor runtime libraries not present in the Lite base image
+libegl1
+libgles2
+libgbm1
+libinput10
+libxkbcommon0
+libseat1
+libwayland-client0
+libwayland-egl1
+libpixman-1-0
+libfontconfig1
+libfreetype6

@@ -1,0 +1,7 @@
+#!/bin/sh
+# RaspberryRustOS desktop session entry point.
+# Runs inside a logind/PAM session on the desktop VT (started by rros-session.service).
+export XDG_SESSION_TYPE=wayland
+export XDG_SESSION_DESKTOP=rros
+export XDG_CURRENT_DESKTOP=rros
+exec /usr/local/bin/rros-compositor --kms -c /usr/local/bin/rros-shell

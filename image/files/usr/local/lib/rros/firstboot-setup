@@ -1,0 +1,23 @@
+#!/bin/sh
+# Runs once at first boot (rros-firstboot.service), after cloud-init and the
+# Raspberry Pi OS user-creation wizard have finished. Picks the login user the
+# desktop will autologin as, creates a fallback user if none exists, and writes
+# the User= drop-in for rros-session.service (which is ordered to start next).
+set -eu
+
+USER_CONF_D=/etc/systemd/system/rros-session.service.d
+
+# First non-system user (uid >= 1000) that has a real login shell.
+USER_NAME=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 65534 && $7 !~ /nologin|false/ { print $1; exit }')
+
+if [ -z "$USER_NAME" ]; then
+    USER_NAME=rros
+    useradd -m -s /bin/bash \
+        -G adm,dialout,cdrom,audio,users,sudo,video,plugdev,input,netdev,render \
+        "$USER_NAME"
+    # no default password; user runs 'passwd' on first login
+fi
+
+mkdir -p "$USER_CONF_D"
+printf '[Service]\nUser=%s\n' "$USER_NAME" > "$USER_CONF_D/user.conf"
+systemctl daemon-reload

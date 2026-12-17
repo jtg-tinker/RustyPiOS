@@ -14,8 +14,10 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
   (window list snapshots out, `activate`/`toggle`/`close <id>` in). Has unit tests
 - `crates/rros-theme` - shared `ui/theme.slint` (dark/light, mouse/touch metrics); other crates
   add `rros_theme::UI_DIR` to their slint-build include paths
-- `image/` - OS image build (not started); `image/packages.txt` lists packages to bundle
-- `tools/` - build container, build and deploy scripts
+- `image/` - OS image build: `packages.txt` (bundled packages), `inner-build.sh` (chroot customization,
+  runs inside a privileged debian:trixie container), `files/` (session script, systemd units,
+  chromium drop-in — copied verbatim into the image root)
+- `tools/` - build container, build and deploy scripts (`build-image.sh` produces the flashable image)
 
 ## Dev environment
 - Rust via rustup.
@@ -48,10 +50,9 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - Slint has no built-in wlr-layer-shell. Shell surfaces are ordinary xdg toplevels that the
   compositor recognises by app ID (`org.rros.*`) and places itself.
 - New system libraries needed at build time go in `tools/Dockerfile`.
-- Browser: Firefox (`firefox` from archive.raspberrypi.com), not Chromium, at the user's request. It runs as a
-  native Wayland client in rros-compositor with no extra flags. On the Pi 3B: ~15 s warm start (22 s first run),
-  one page takes ~490 MB system memory and pushes ~200 MB into swap.
-  Chromium measured the same way: ~7.6 s warm start (13.3 s cold), ~300 MB left available with one page.
+- Browser: Chromium (from archive.raspberrypi.com) — user picked it after both were measured on the Pi 3B:
+  ~7.6 s warm start (13.3 s cold) vs Firefox ~15 s warm (22 s first run); Chromium also leaves ~100 MB more
+  memory free. Runs natively on Wayland with no extra flags.
 - Chromium's GNOME-keyring unlock prompt (caused by autologin) is disabled on the test Pi with
   `/etc/chromium.d/90-rros-password-store` (`--password-store=basic`; saved passwords are not encrypted).
 - Shell surfaces: all rros-shell windows use app ID `org.rros.Shell` (Slint's app ID is per process) and the
@@ -76,3 +77,20 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - Memory on the Pi under the KMS backend: rros-shell ~103 MB RSS (40 MB private; ~121/60 MB with the launcher
   open), rros-compositor ~82 MB RSS
   (21 MB private), idle CPU ~1%. Shell still needs trimming (renderer choice, client-side decorations).
+
+## Image build
+- `tools/build-image.sh` downloads+verifies `2026-12-09-raspios-trixie-arm64-lite.img.xz` (cached in
+  `dist/cache`), then runs `image/inner-build.sh` in a privileged container: grows the image to 5 GB, loop-mounts
+  it (offset mounts — no partscan needed), chroot-installs `image/packages.txt`, copies `image/files/` in, and
+  writes `dist/raspberryrustos-<date>-arm64.img.xz` (~1.1 GB). `SKIP_BUILD=1` skips the rust rebuild.
+- The base image keeps its stock first-boot machinery: `rpi-resize` expands rootfs to fill the SD card,
+  `rpi-swap` provides zram swap, cloud-init applies Raspberry Pi Imager customization (user/wifi/hostname/ssh),
+  and `userconfig.service` shows the create-user wizard on tty8 when no user was configured. Imager customization
+  is supported; flash with "Use custom" and pick the .img.xz.
+- Session startup: `rros-firstboot.service` (after userconfig + cloud-init) picks the first uid>=1000 user with a
+  login shell (fallback: creates `rros`/`raspberry`) and writes `rros-session.service.d/user.conf`.
+  `rros-session.service` then autologins that user on tty7 as a logind/PAM session (same `systemd-run` pattern as
+  pi-run-kms.sh — no greetd dependency) and runs `/usr/local/bin/rros-session`, which execs
+  `rros-compositor --kms -c rros-shell`. Restart=on-failure.
+- Not in the image yet: audio (no pipewire/pulseaudio), XWayland, a real greeter/lock screen, on-screen
+  keyboard, multi-output.

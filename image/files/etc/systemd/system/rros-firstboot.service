@@ -1,0 +1,13 @@
+[Unit]
+Description=Configure RaspberryRustOS autologin user
+After=userconfig.service cloud-config.service cloud-final.service
+Before=rros-session.service
+ConditionPathExists=!/etc/systemd/system/rros-session.service.d/user.conf
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/rros/firstboot-setup
+
+[Install]
+WantedBy=multi-user.target
