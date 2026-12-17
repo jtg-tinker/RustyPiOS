@@ -51,6 +51,9 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - Browser: Firefox (`firefox` from archive.raspberrypi.com), not Chromium, at the user's request. It runs as a
   native Wayland client in rros-compositor with no extra flags. On the Pi 3B: ~15 s warm start (22 s first run),
   one page takes ~490 MB system memory and pushes ~200 MB into swap.
+  Chromium measured the same way: ~7.6 s warm start (13.3 s cold), ~300 MB left available with one page.
+- Chromium's GNOME-keyring unlock prompt (caused by autologin) is disabled on the test Pi with
+  `/etc/chromium.d/90-rros-password-store` (`--password-store=basic`; saved passwords are not encrypted).
 - Shell surfaces: all rros-shell windows use app ID `org.rros.Shell` (Slint's app ID is per process) and the
   compositor picks the role by title: `rros-panel` (full width, bottom edge, height from xdg max_size) or
   `rros-launcher` (fills the area above the panel). Shell windows stay stacked above apps and are excluded from
