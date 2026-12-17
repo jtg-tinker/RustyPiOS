@@ -30,9 +30,24 @@ impl XdgShellHandler for Rros {
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let window = Window::new_wayland_window(surface);
+        window
+            .user_data()
+            .insert_if_missing(|| crate::shell::WindowId(self.next_window_id));
+        self.next_window_id += 1;
         let location = self.next_window_location();
         self.space.map_element(window, location, false);
         self.raise_panel();
+    }
+
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        let window = self
+            .space
+            .elements()
+            .find(|w| w.toplevel().unwrap() == &surface)
+            .cloned();
+        if let Some(window) = window {
+            self.minimize(&window);
+        }
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {

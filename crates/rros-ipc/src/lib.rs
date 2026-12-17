@@ -1,0 +1,156 @@
+//! Line-based protocol between rros-compositor and shell clients over a Unix socket.
+//!
+//! Compositor -> shell: a window list snapshot, one `W` line per window followed by `E`:
+//!   `W\t<id>\t<state>\t<app_id>\t<title>` where state is `f` (focused), `m` (minimized) or `-`.
+//! Shell -> compositor: `activate <id>`, `toggle <id>`, `close <id>`.
+
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowState {
+    Normal,
+    Focused,
+    Minimized,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowInfo {
+    pub id: u64,
+    pub state: WindowState,
+    pub app_id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    /// Focus and raise, restoring if minimized.
+    Activate(u64),
+    /// Taskbar click: minimize if focused, otherwise activate.
+    Toggle(u64),
+    Close(u64),
+}
+
+/// Socket path for the compositor serving the given Wayland display name.
+pub fn socket_path(wayland_display: &str) -> PathBuf {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_else(|| "/tmp".into());
+    PathBuf::from(runtime).join(format!("rros-{wayland_display}.sock"))
+}
+
+fn clean(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+pub fn encode_windows(windows: &[WindowInfo]) -> String {
+    let mut out = String::new();
+    for w in windows {
+        let state = match w.state {
+            WindowState::Normal => '-',
+            WindowState::Focused => 'f',
+            WindowState::Minimized => 'm',
+        };
+        out.push_str(&format!(
+            "W\t{}\t{state}\t{}\t{}\n",
+            w.id,
+            clean(&w.app_id),
+            clean(&w.title)
+        ));
+    }
+    out.push_str("E\n");
+    out
+}
+
+/// Collects `W` lines; returns the complete list when the `E` line arrives.
+#[derive(Default)]
+pub struct WindowListDecoder {
+    pending: Vec<WindowInfo>,
+}
+
+impl WindowListDecoder {
+    pub fn feed_line(&mut self, line: &str) -> Option<Vec<WindowInfo>> {
+        if line == "E" {
+            return Some(std::mem::take(&mut self.pending));
+        }
+        let mut parts = line.splitn(5, '\t');
+        if parts.next() != Some("W") {
+            return None;
+        }
+        let id = parts.next()?.parse().ok()?;
+        let state = match parts.next()? {
+            "f" => WindowState::Focused,
+            "m" => WindowState::Minimized,
+            _ => WindowState::Normal,
+        };
+        let app_id = parts.next().unwrap_or_default().to_string();
+        let title = parts.next().unwrap_or_default().to_string();
+        self.pending.push(WindowInfo {
+            id,
+            state,
+            app_id,
+            title,
+        });
+        None
+    }
+}
+
+impl Command {
+    pub fn encode(&self) -> String {
+        match self {
+            Command::Activate(id) => format!("activate {id}\n"),
+            Command::Toggle(id) => format!("toggle {id}\n"),
+            Command::Close(id) => format!("close {id}\n"),
+        }
+    }
+
+    pub fn parse(line: &str) -> Option<Command> {
+        let (verb, id) = line.trim().split_once(' ')?;
+        let id = id.parse().ok()?;
+        match verb {
+            "activate" => Some(Command::Activate(id)),
+            "toggle" => Some(Command::Toggle(id)),
+            "close" => Some(Command::Close(id)),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_list_round_trip() {
+        let windows = vec![
+            WindowInfo {
+                id: 1,
+                state: WindowState::Focused,
+                app_id: "lxterminal".into(),
+                title: "a\tb\nc".into(),
+            },
+            WindowInfo {
+                id: 7,
+                state: WindowState::Minimized,
+                app_id: String::new(),
+                title: String::new(),
+            },
+        ];
+        let mut decoder = WindowListDecoder::default();
+        let mut result = None;
+        for line in encode_windows(&windows).lines() {
+            result = decoder.feed_line(line).or(result);
+        }
+        let result = result.unwrap();
+        assert_eq!(result[0].title, "a b c");
+        assert_eq!(result[1].state, WindowState::Minimized);
+        assert_eq!(result.len(), 2);
+    }
+
+    #[test]
+    fn command_round_trip() {
+        for cmd in [Command::Activate(3), Command::Toggle(4), Command::Close(5)] {
+            assert_eq!(Command::parse(&cmd.encode()), Some(cmd));
+        }
+        assert_eq!(Command::parse("bogus 1"), None);
+    }
+}

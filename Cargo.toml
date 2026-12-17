@@ -9,6 +9,7 @@ rust-version = "1.95"
 
 [workspace.dependencies]
 rros-theme = { path = "crates/rros-theme" }
+rros-ipc = { path = "crates/rros-ipc" }
 slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software"] }
 slint-build = "1.19.1"
 smithay = { version = "0.7.0", default-features = false, features = [

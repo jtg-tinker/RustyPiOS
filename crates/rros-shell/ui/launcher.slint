@@ -1,0 +1,146 @@
+import { Theme } from "theme.slint";
+
+export struct AppEntry {
+    name: string,
+    icon: image,
+    has-icon: bool,
+    letter: string,
+}
+
+component AppTile inherits Rectangle {
+    in property <AppEntry> app;
+    callback clicked;
+    border-radius: Theme.radius * 1.5;
+    background: ta.pressed ? #ffffff30 : ta.has-hover ? #ffffff1c : transparent;
+
+    VerticalLayout {
+        padding: Theme.spacing;
+        spacing: Theme.spacing / 2;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: Theme.icon-size * 1.5;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: root.app.has-icon ? transparent : Theme.accent;
+                if root.app.has-icon: Image {
+                    source: root.app.icon;
+                    width: parent.width;
+                    height: parent.height;
+                    image-fit: contain;
+                }
+                if !root.app.has-icon: Text {
+                    text: root.app.letter;
+                    width: parent.width;
+                    color: white;
+                    font-size: parent.width * 0.5;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: clip;
+                    wrap: no-wrap;
+                }
+            }
+        }
+        Text {
+            text: root.app.name;
+            color: white;
+            font-size: Theme.font-size;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: Theme.font-size * 2.6;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Launcher inherits Window {
+    in property <[AppEntry]> apps;
+    in-out property <string> query;
+    callback launch(int);
+    callback dismiss();
+    callback query-edited(string);
+
+    title: "rros-launcher";
+    no-frame: true;
+    preferred-width: 1024px;
+    preferred-height: 700px;
+    background: #101016e6;
+    default-font-size: Theme.font-size;
+    forward-focus: search;
+
+    property <length> cell: Theme.touch ? 168px : 136px;
+    property <int> columns: max(1, floor(min(root.width - 80px, 1100px) / root.cell));
+
+    TouchArea {
+        clicked => { root.dismiss(); }
+    }
+
+    FocusScope {
+        x: 0; y: 0;
+        width: root.width;
+        height: root.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.dismiss();
+                return accept;
+            }
+            if event.text == Key.Return && root.apps.length > 0 {
+                root.launch(0);
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            x: 0; y: 0;
+            width: root.width;
+            height: root.height;
+            padding-top: 40px;
+            spacing: 24px;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: min(root.width - 80px, 520px);
+                    height: Theme.panel-height;
+                    border-radius: self.height / 2;
+                    background: #ffffff1e;
+                    TouchArea { clicked => { search.focus(); } }
+                    Text {
+                        x: 20px;
+                        visible: search.text == "";
+                        text: "Type to search apps";
+                        color: #ffffff80;
+                        vertical-alignment: center;
+                        height: parent.height;
+                    }
+                    search := TextInput {
+                        x: 20px;
+                        width: parent.width - 40px;
+                        height: parent.height;
+                        text <=> root.query;
+                        color: white;
+                        vertical-alignment: center;
+                        single-line: true;
+                        edited => { root.query-edited(self.text); }
+                    }
+                }
+            }
+            Flickable {
+                content-height: ceil(root.apps.length / root.columns) * root.cell + 40px;
+                interactive: true;
+                for app[index] in root.apps: AppTile {
+                    app: app;
+                    width: root.cell - 8px;
+                    height: root.cell - 8px;
+                    x: (root.width - root.columns * root.cell) / 2 + mod(index, root.columns) * root.cell + 4px;
+                    y: floor(index / root.columns) * root.cell + 4px;
+                    clicked => { root.launch(index); }
+                }
+            }
+        }
+    }
+}

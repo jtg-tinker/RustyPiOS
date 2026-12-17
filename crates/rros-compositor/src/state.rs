@@ -39,7 +39,11 @@ pub struct Rros {
     pub wallpaper: MemoryRenderBuffer,
     pub cursor: MemoryRenderBuffer,
     pub windows_opened: u32,
-    pub panel_fixups: u8,
+    pub size_fixups: u8,
+    pub next_window_id: u64,
+    pub minimized: Vec<(Window, Point<i32, Logical>)>,
+    pub ipc_clients: Vec<std::os::unix::net::UnixStream>,
+    pub last_snapshot: String,
 
     // Smithay State
     pub compositor_state: CompositorState,
@@ -102,7 +106,11 @@ impl Rros {
             wallpaper: crate::render::wallpaper_buffer(),
             cursor: crate::render::cursor_buffer(),
             windows_opened: 0,
-            panel_fixups: 0,
+            size_fixups: 0,
+            next_window_id: 1,
+            minimized: Vec::new(),
+            ipc_clients: Vec::new(),
+            last_snapshot: rros_ipc::encode_windows(&[]),
             socket_name,
 
             compositor_state,

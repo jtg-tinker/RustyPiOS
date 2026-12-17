@@ -3622,15 +3622,22 @@ name = "rros-compositor"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "rros-ipc",
  "smithay",
  "tracing",
  "tracing-subscriber",
 ]
 
 [[package]]
+name = "rros-ipc"
+version = "0.1.0"
+
+[[package]]
 name = "rros-shell"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "rros-ipc",
  "rros-theme",
  "slint",
  "slint-build",

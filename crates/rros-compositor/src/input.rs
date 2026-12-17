@@ -236,27 +236,23 @@ impl Rros {
         }
     }
 
-    fn focus_window_at(&mut self, pos: Point<f64, Logical>, serial: Serial) {
-        let keyboard = self.seat.get_keyboard().unwrap();
-        if let Some(window) = self.space.element_under(pos).map(|(w, _)| w.clone()) {
-            if !crate::shell::is_panel(&window) {
-                self.space.raise_element(&window, true);
-                self.raise_panel();
+    fn focus_window_at(&mut self, pos: Point<f64, Logical>, _serial: Serial) {
+        match self.space.element_under(pos).map(|(w, _)| w.clone()) {
+            // Clicking the panel must not steal focus, so taskbar buttons know which app is active.
+            Some(window) if crate::shell::is_panel(&window) => {}
+            Some(window) => self.focus_window(Some(window)),
+            None => {
+                let serial = SERIAL_COUNTER.next_serial();
+                self.seat.get_keyboard().unwrap().set_focus(
+                    self,
+                    Option::<WlSurface>::None,
+                    serial,
+                );
+                self.space.elements().for_each(|window| {
+                    window.set_activated(false);
+                    window.toplevel().unwrap().send_pending_configure();
+                });
             }
-            keyboard.set_focus(
-                self,
-                Some(window.toplevel().unwrap().wl_surface().clone()),
-                serial,
-            );
-            self.space.elements().for_each(|window| {
-                window.toplevel().unwrap().send_pending_configure();
-            });
-        } else {
-            self.space.elements().for_each(|window| {
-                window.set_activated(false);
-                window.toplevel().unwrap().send_pending_configure();
-            });
-            keyboard.set_focus(self, Option::<WlSurface>::None, serial);
         }
     }
 

@@ -10,6 +10,8 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
   default when `WAYLAND_DISPLAY`/`DISPLAY` is set, or `--nested`) and `kms.rs` (direct DRM/KMS + libinput via
   libseat, `--kms`). KMS backend drives one output (first connected connector) for now
 - `crates/rros-shell` - taskbar/launcher/OSK (Slint)
+- `crates/rros-ipc` - line protocol between compositor and shell over `$XDG_RUNTIME_DIR/rros-<WAYLAND_DISPLAY>.sock`
+  (window list snapshots out, `activate`/`toggle`/`close <id>` in). Has unit tests
 - `crates/rros-theme` - shared `ui/theme.slint` (dark/light, mouse/touch metrics); other crates
   add `rros_theme::UI_DIR` to their slint-build include paths
 - `image/` - OS image build (not started)
@@ -46,10 +48,15 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - Slint has no built-in wlr-layer-shell. Shell surfaces are ordinary xdg toplevels that the
   compositor recognises by app ID (`org.rros.*`) and places itself.
 - New system libraries needed at build time go in `tools/Dockerfile`.
-- Shell surfaces: `shell.rs` in the compositor finds the panel by app ID `org.rros.Panel`, configures it to the
-  output width and the height from its xdg max_size, and keeps it on the bottom edge above other windows.
-  Slint resizes itself back to its preferred size shortly after showing, so the compositor re-sends the
-  configure when the committed geometry differs (bounded by `MAX_PANEL_FIXUPS`).
+- Shell surfaces: all rros-shell windows use app ID `org.rros.Shell` (Slint's app ID is per process) and the
+  compositor picks the role by title: `rros-panel` (full width, bottom edge, height from xdg max_size) or
+  `rros-launcher` (fills the area above the panel). Shell windows stay stacked above apps and are excluded from
+  the taskbar list and IPC commands. Slint resizes itself back to its preferred size after mapping, so the
+  compositor re-sends the configure when the committed size differs (bounded by `MAX_FIXUPS`).
+- Clicking the panel does not move keyboard focus, so taskbar `toggle` can tell which app is active.
+- Launcher reads `.desktop` files (skips NoDisplay/Hidden/OnlyShowIn) and PNG icons only (no SVG renderer, to
+  save memory). `rros-shell --open-launcher` opens it on start, used for screenshot tests.
+- IPC can be exercised on the Pi with `tools/pi-ipc-test.py` while the compositor runs.
 - Shell windows use Slint `no-frame: true`; ordinary apps draw their own title bars (no xdg-decoration yet).
 - Wallpaper is a gradient drawn by the compositor from a 1x256 texture (`render.rs`), not a client surface, to
   save memory. Render order is built by hand in `output_elements`: cursor, windows, wallpaper.
@@ -60,5 +67,6 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - `slint::set_xdg_app_id` must be called after the first component is created.
 - Clients only get GPU rendering if the compositor offers linux-dmabuf with feedback (KMS backend does; the
   nested backend is shm-only, so clients fall back to software GL and use far more memory).
-- Memory on the Pi under the KMS backend: rros-shell ~103 MB RSS (40 MB private), rros-compositor ~82 MB RSS
+- Memory on the Pi under the KMS backend: rros-shell ~103 MB RSS (40 MB private; ~121/60 MB with the launcher
+  open), rros-compositor ~82 MB RSS
   (21 MB private), idle CPU ~1%. Shell still needs trimming (renderer choice, client-side decorations).

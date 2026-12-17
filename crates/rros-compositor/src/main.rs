@@ -7,6 +7,8 @@ mod handlers;
 #[cfg(target_os = "linux")]
 mod input;
 #[cfg(target_os = "linux")]
+mod ipc;
+#[cfg(target_os = "linux")]
 mod kms;
 #[cfg(target_os = "linux")]
 mod render;
@@ -69,6 +71,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         socket_name.to_string_lossy()
     );
 
+    if let Err(err) = crate::ipc::init_ipc(&mut event_loop, &socket_name.to_string_lossy()) {
+        tracing::warn!("shell ipc unavailable: {err}");
+    }
+
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
         if matches!(flag.as_str(), "-c" | "--command")
@@ -77,6 +83,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let spawned = std::process::Command::new("sh")
                 .args(["-c", &command])
                 .env("WAYLAND_DISPLAY", &socket_name)
+                .env("XDG_SESSION_TYPE", "wayland")
+                .env("GDK_BACKEND", "wayland")
+                .env("QT_QPA_PLATFORM", "wayland")
+                .env("MOZ_ENABLE_WAYLAND", "1")
+                .env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
                 .spawn();
             if let Err(err) = spawned {
                 tracing::warn!("failed to start {command:?}: {err}");
@@ -85,6 +96,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     event_loop.run(None, &mut data, move |data| {
+        data.state.publish_windows();
         let _ = data.display_handle.flush_clients();
     })?;
 
