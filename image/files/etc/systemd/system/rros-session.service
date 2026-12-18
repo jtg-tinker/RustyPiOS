@@ -20,7 +20,7 @@ StandardError=journal
 UtmpIdentifier=tty7
 UtmpMode=user
 Environment=XDG_SESSION_TYPE=wayland
-ExecStartPre=/usr/bin/chvt 7
+ExecStartPre=+/usr/bin/chvt 7
 ExecStart=/usr/local/bin/rros-session
 Restart=on-failure
 RestartSec=2
