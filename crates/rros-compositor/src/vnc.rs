@@ -11,7 +11,7 @@ use std::{
         atomic::{AtomicU64, AtomicUsize, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use smithay::{
@@ -347,6 +347,9 @@ fn read_msg(stream: &mut TcpStream, buf: &mut [u8]) -> std::io::Result<()> {
 
 impl Rros {
     pub fn vnc_input(&mut self, event: VncEvent) {
+        if let Some(kms) = self.kms.as_mut() {
+            kms.last_damage = Instant::now();
+        }
         let time = self.start_time.elapsed().as_millis() as u32;
         match event {
             VncEvent::Pointer { x, y, mask } => {
@@ -435,6 +438,8 @@ impl Rros {
                 }
             }
         }
+
+        self.render_kms();
     }
 
     fn focus_window_for_vnc(&mut self, pos: Point<f64, Logical>, _serial: smithay::utils::Serial) {

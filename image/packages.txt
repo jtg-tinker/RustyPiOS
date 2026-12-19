@@ -24,3 +24,7 @@ libwayland-egl1
 libpixman-1-0
 libfontconfig1
 libfreetype6
+
+# OOM killer that picks the fattest process before the kernel panics —
+# important on 1 GB when Chromium is running.
+earlyoom

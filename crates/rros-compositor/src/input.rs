@@ -16,10 +16,17 @@ use smithay::{
     utils::{Logical, Point, SERIAL_COUNTER, Serial},
 };
 
+use std::time::Instant;
+
 use crate::state::Rros;
 
 impl Rros {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        // User activity keeps the render loop at full rate — otherwise the
+        // idle backoff would add latency to the next cursor move or keypress.
+        if let Some(kms) = self.kms.as_mut() {
+            kms.last_damage = Instant::now();
+        }
         match event {
             InputEvent::Keyboard { event, .. } => {
                 let serial = SERIAL_COUNTER.next_serial();
@@ -234,6 +241,11 @@ impl Rros {
             }
             _ => {}
         }
+
+        // Render immediately on input — the idle backoff may have armed a slow
+        // timer, and pointer motion shouldn't wait for it. Bounded by
+        // frame_pending, so at most one extra frame per vblank.
+        self.render_kms();
     }
 
     fn focus_window_at(&mut self, pos: Point<f64, Logical>, _serial: Serial) {

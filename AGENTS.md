@@ -48,6 +48,11 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
   passwordless sudo, ssh enabled. The earlier labwc-based test install (pi@pi-host) is gone.
 - Iterate on it: `tools/build.sh && tools/deploy.sh` → binaries land in /usr/local/bin and
   `rros-session.service` restarts (Ctrl+Alt+Backspace also respawns it via Restart=on-failure).
+- Perf notes: CPU governor is pinned to `performance` (tmpfiles.d rros-cpu.conf — Pi3B idled at
+  600 MHz under ondemand, doubling launch latency). earlyoom guards the 1 GB RAM. The compositor
+  render loop backs off to ~4 Hz when idle (was a fixed 60 Hz timer; `last_damage` tracks damage
+  AND input so interactions stay at 60 Hz, with input events triggering render_kms directly).
+  Slow-boot services masked: NetworkManager-wait-online, console-setup, e2scrub_reap.
 - VNC screen sharing: built-in RFB 3.8 server in rros-compositor (`--vnc[=PORT]` or `RROS_VNC` env),
   enabled at :5900 via the vnc.conf drop-in. No auth yet — LAN use only. Frame capture uses
   glReadPixels on the bound FBO (renderer.copy_framebuffer needs PBO/GLES3, absent on vc4's GLES2)

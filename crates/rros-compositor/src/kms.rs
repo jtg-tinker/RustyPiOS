@@ -44,6 +44,7 @@ use crate::{
 };
 
 const IDLE_RECHECK: Duration = Duration::from_millis(16);
+const IDLE_IDLE: Duration = Duration::from_millis(250);
 const VNC_MIN_INTERVAL: Duration = Duration::from_millis(300);
 
 pub struct Kms {
@@ -60,6 +61,7 @@ pub struct Kms {
     timer_armed: bool,
     vnc_last_capture: Instant,
     vnc_seen_clients: usize,
+    pub(crate) last_damage: Instant,
 }
 
 pub fn init_kms(
@@ -177,6 +179,7 @@ pub fn init_kms(
         timer_armed: false,
         vnc_last_capture: Instant::now(),
         vnc_seen_clients: 0,
+        last_damage: Instant::now(),
     });
 
     let mut libinput =
@@ -346,6 +349,9 @@ impl Rros {
         match queued {
             Ok((queued, vnc_copy)) => {
                 kms.frame_pending = queued;
+                if queued {
+                    kms.last_damage = Instant::now();
+                }
                 if let (Some(vnc), Some((w, h, pixels))) = (self.vnc.clone(), vnc_copy) {
                     vnc.publish(w, h, pixels);
                 }
@@ -355,9 +361,17 @@ impl Rros {
 
         if !kms.frame_pending && !kms.timer_armed {
             kms.timer_armed = true;
+            // Stay at 60 Hz while damage keeps flowing; back off to ~4 Hz when
+            // the desktop is truly idle. Compositor commits re-render through
+            // this same loop, so a slow tick adds latency to the next change.
+            let delay = if kms.last_damage.elapsed() < Duration::from_millis(500) {
+                IDLE_RECHECK
+            } else {
+                IDLE_IDLE
+            };
             let armed =
                 self.loop_handle
-                    .insert_source(Timer::from_duration(IDLE_RECHECK), |_, _, data| {
+                    .insert_source(Timer::from_duration(delay), |_, _, data| {
                         if let Some(kms) = data.state.kms.as_mut() {
                             kms.timer_armed = false;
                         }
