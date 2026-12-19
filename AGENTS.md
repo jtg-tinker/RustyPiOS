@@ -48,6 +48,12 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
   passwordless sudo, ssh enabled. The earlier labwc-based test install (pi@pi-host) is gone.
 - Iterate on it: `tools/build.sh && tools/deploy.sh` → binaries land in /usr/local/bin and
   `rros-session.service` restarts (Ctrl+Alt+Backspace also respawns it via Restart=on-failure).
+- VNC screen sharing: built-in RFB 3.8 server in rros-compositor (`--vnc[=PORT]` or `RROS_VNC` env),
+  enabled at :5900 via the vnc.conf drop-in. No auth yet — LAN use only. Frame capture uses
+  glReadPixels on the bound FBO (renderer.copy_framebuffer needs PBO/GLES3, absent on vc4's GLES2)
+  and only runs on damage or a new client, ~3 fps max (VNC_MIN_INTERVAL 300ms). Pixels are
+  R,G,B,A memory order (declared shifts 0/8/16 in ServerInit). Works with macOS Screen Sharing
+  (`open vnc://pi-host:5900`). Remote pointer/key input injects via the seat.
 - Flashing the image: Raspberry Pi Imager or `dd` in Terminal both work; raw SD-card
   writes may require Full Disk Access on macOS.
 

@@ -44,6 +44,8 @@ pub struct Rros {
     pub minimized: Vec<(Window, Point<i32, Logical>)>,
     pub ipc_clients: Vec<std::os::unix::net::UnixStream>,
     pub last_snapshot: String,
+    pub vnc: Option<Arc<crate::vnc::Shared>>,
+    pub vnc_button_mask: u8,
 
     // Smithay State
     pub compositor_state: CompositorState,
@@ -111,6 +113,8 @@ impl Rros {
             minimized: Vec::new(),
             ipc_clients: Vec::new(),
             last_snapshot: rros_ipc::encode_windows(&[]),
+            vnc: None,
+            vnc_button_mask: 0,
             socket_name,
 
             compositor_state,

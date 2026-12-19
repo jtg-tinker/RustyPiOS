@@ -1,4 +1,7 @@
-use std::{error::Error, time::Duration};
+use std::{
+    error::Error,
+    time::{Duration, Instant},
+};
 
 use smithay::{
     backend::{
@@ -10,7 +13,11 @@ use smithay::{
         drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, GbmBufferedSurface},
         egl::{EGLContext, EGLDisplay},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
-        renderer::{Bind, ImportDma, damage::OutputDamageTracker, gles::GlesRenderer},
+        renderer::{
+            Bind, ImportDma,
+            damage::OutputDamageTracker,
+            gles::{GlesRenderer, ffi},
+        },
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
         udev::{all_gpus, primary_gpu},
     },
@@ -37,6 +44,7 @@ use crate::{
 };
 
 const IDLE_RECHECK: Duration = Duration::from_millis(16);
+const VNC_MIN_INTERVAL: Duration = Duration::from_millis(300);
 
 pub struct Kms {
     pub session: LibSeatSession,
@@ -50,6 +58,8 @@ pub struct Kms {
     active: bool,
     frame_pending: bool,
     timer_armed: bool,
+    vnc_last_capture: Instant,
+    vnc_seen_clients: usize,
 }
 
 pub fn init_kms(
@@ -165,6 +175,8 @@ pub fn init_kms(
         active: true,
         frame_pending: false,
         timer_armed: false,
+        vnc_last_capture: Instant::now(),
+        vnc_seen_clients: 0,
     });
 
     let mut libinput =
@@ -257,7 +269,7 @@ impl Rros {
         }
 
         let pointer_location = self.seat.get_pointer().unwrap().current_location();
-        let queued = (|| -> Result<bool, Box<dyn Error>> {
+        let queued = (|| -> Result<(bool, Option<(u32, u32, Vec<u8>)>), Box<dyn Error>> {
             let (mut dmabuf, age) = kms.surface.next_buffer()?;
             let elements = output_elements(
                 &mut kms.renderer,
@@ -266,7 +278,7 @@ impl Rros {
                 &self.wallpaper,
                 Some((&self.cursor, pointer_location)),
             )?;
-            let (damage, sync) = {
+            let (damage, sync, vnc_copy) = {
                 let mut framebuffer = kms.renderer.bind(&mut dmabuf)?;
                 let result = kms.damage_tracker.render_output(
                     &mut kms.renderer,
@@ -275,18 +287,69 @@ impl Rros {
                     &elements,
                     CLEAR_COLOR,
                 )?;
-                (result.damage.cloned(), result.sync)
+                // Only pay for glReadPixels when a client is connected and the
+                // frame actually changed — or once when a new client joins so
+                // it has a frame for ServerInit.
+                let vnc_clients = self.vnc.as_ref().map(|v| v.client_count()).unwrap_or(0);
+                let new_client = vnc_clients > kms.vnc_seen_clients;
+                kms.vnc_seen_clients = vnc_clients;
+                let vnc_copy = if vnc_clients > 0
+                    && (new_client
+                        || (result.damage.is_some()
+                            && kms.vnc_last_capture.elapsed() >= VNC_MIN_INTERVAL))
+                {
+                    kms.vnc_last_capture = Instant::now();
+                    let size = kms
+                        .output
+                        .current_mode()
+                        .map(|m| m.size)
+                        .unwrap_or_default();
+                    // GLES2 has no PBO support, so renderer.copy_framebuffer can't be
+                    // used; read the still-bound target FBO directly instead.
+                    let mut pixels = vec![0u8; (size.w.max(0) * size.h.max(0) * 4) as usize];
+                    match kms.renderer.with_context(|gl| unsafe {
+                        gl.ReadPixels(
+                            0,
+                            0,
+                            size.w,
+                            size.h,
+                            ffi::RGBA,
+                            ffi::UNSIGNED_BYTE,
+                            pixels.as_mut_ptr().cast(),
+                        );
+                        gl.GetError()
+                    }) {
+                        Ok(ffi::NO_ERROR) => Some((size.w as u32, size.h as u32, pixels)),
+                        Ok(err) => {
+                            tracing::warn!("vnc: glReadPixels failed: {err:#x}");
+                            None
+                        }
+                        Err(err) => {
+                            tracing::warn!("vnc: gl context error: {err}");
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+                (result.damage.cloned(), result.sync, vnc_copy)
             };
             if damage.is_none() {
-                return Ok(false);
+                // Nothing queued, but the buffer still holds the last frame —
+                // publish it so idle desktops stay visible over VNC.
+                return Ok((false, vnc_copy));
             }
             kms.surface.queue_buffer(Some(sync), damage, ())?;
-            Ok(true)
+            Ok((true, vnc_copy))
         })();
 
         match queued {
-            Ok(true) => kms.frame_pending = true,
-            Ok(false) => {}
+            Ok((queued, vnc_copy)) => {
+                kms.frame_pending = queued;
+                if let (Some(vnc), Some((w, h, pixels))) = (self.vnc.clone(), vnc_copy) {
+                    vnc.publish(w, h, pixels);
+                }
+            }
             Err(err) => tracing::warn!("render failed: {err}"),
         }
 

@@ -17,6 +17,8 @@ mod shell;
 #[cfg(target_os = "linux")]
 mod state;
 #[cfg(target_os = "linux")]
+mod vnc;
+#[cfg(target_os = "linux")]
 mod winit;
 
 #[cfg(target_os = "linux")]
@@ -63,6 +65,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         crate::winit::init_winit(&mut event_loop, &mut data)?;
     } else {
         crate::kms::init_kms(&mut event_loop, &mut data)?;
+    }
+
+    // Optional VNC screen share: --vnc[=PORT] or RROS_VNC[=PORT].
+    let vnc_port = args
+        .iter()
+        .find_map(|arg| {
+            if arg == "--vnc" {
+                Some(String::new())
+            } else {
+                arg.strip_prefix("--vnc=").map(String::from)
+            }
+        })
+        .or_else(|| {
+            std::env::var("RROS_VNC")
+                .ok()
+                .filter(|v| !v.is_empty() && v != "0")
+        });
+    if let Some(value) = vnc_port {
+        let port = match value.as_str() {
+            "" | "1" | "true" => crate::vnc::DEFAULT_PORT,
+            other => other.parse().unwrap_or(crate::vnc::DEFAULT_PORT),
+        };
+        match crate::vnc::start(port) {
+            Ok((shared, rx)) => {
+                data.state.vnc = Some(shared);
+                use smithay::reexports::calloop::channel::Event as ChannelEvent;
+                if event_loop
+                    .handle()
+                    .insert_source(rx, |event, _, data| {
+                        if let ChannelEvent::Msg(ev) = event {
+                            data.state.vnc_input(ev);
+                        }
+                    })
+                    .is_err()
+                {
+                    tracing::warn!("vnc: failed to register input source");
+                }
+            }
+            Err(err) => tracing::warn!("vnc: disabled ({err})"),
+        }
     }
 
     let socket_name = data.state.socket_name.clone();
