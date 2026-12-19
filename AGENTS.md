@@ -43,8 +43,13 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - In the compositor: Ctrl+Alt+Backspace quits, Ctrl+Alt+Fn switches VT.
 
 ## Test Pi
-- Pi 3B Rev 1.2, Raspberry Pi OS desktop 64-bit (Debian 13 trixie, arm64), HDMI 1920x1080, passwordless sudo.
-
+- Pi 3B Rev 1.2, **running the RaspberryRustOS image** (flashed 2026-12-18 build; boots straight to our
+  desktop on tty7). User `pi` @ `pi-host` / pi-host, key `~/.ssh/id_ed25519_rros`,
+  passwordless sudo, ssh enabled. The earlier labwc-based test install (pi@pi-host) is gone.
+- Iterate on it: `tools/build.sh && tools/deploy.sh` → binaries land in /usr/local/bin and
+  `rros-session.service` restarts (Ctrl+Alt+Backspace also respawns it via Restart=on-failure).
+- Flashing the image: Raspberry Pi Imager or `dd` in Terminal both work; raw SD-card
+  writes may require Full Disk Access on macOS.
 
 ## Decisions
 - Slint has no built-in wlr-layer-shell. Shell surfaces are ordinary xdg toplevels that the
