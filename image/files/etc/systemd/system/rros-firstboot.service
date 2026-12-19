@@ -1,6 +1,10 @@
 [Unit]
 Description=Configure RaspberryRustOS autologin user
-After=userconfig.service cloud-config.service cloud-final.service
+# NOTE: do not order after cloud-final.service — it runs After=multi-user.target,
+# which creates an ordering cycle with our WantedBy=multi-user.target and gets
+# this unit's start job deleted. cloud-config ordering is inherited via
+# userconfig.service.
+After=userconfig.service cloud-config.service
 Before=rros-session.service
 ConditionPathExists=!/etc/systemd/system/rros-session.service.d/user.conf
 
