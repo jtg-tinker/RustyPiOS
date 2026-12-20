@@ -9,6 +9,9 @@ chromium
 # Terminal emulator (GTK3, runs natively on Wayland)
 lxterminal
 
+# File manager (GTK3, runs natively on Wayland)
+pcmanfm
+
 # Fonts: the Lite base has no fonts; Slint/GTK need these for text rendering
 fonts-dejavu-core
 
