@@ -73,15 +73,22 @@ pub fn output_elements(
     Ok(elements)
 }
 
+/// Wallpaper gradient presets (top → bottom RGB), selectable via IPC.
+pub const WALLPAPER_PRESETS: [([f32; 3], [f32; 3]); 4] = [
+    ([29.0, 18.0, 58.0], [138.0, 43.0, 85.0]),   // dusk purple
+    ([14.0, 26.0, 51.0], [31.0, 111.0, 139.0]),  // ocean
+    ([36.0, 20.0, 16.0], [138.0, 75.0, 31.0]),   // ember
+    ([16.0, 36.0, 28.0], [46.0, 107.0, 79.0]),   // forest
+];
+
 /// A vertical gradient stored as a 1 pixel wide strip and stretched over the output.
-pub fn wallpaper_buffer() -> MemoryRenderBuffer {
+pub fn wallpaper_buffer(preset: u8) -> MemoryRenderBuffer {
     const H: i32 = WALLPAPER_HEIGHT;
-    const TOP: [f32; 3] = [0x1d as f32, 0x12 as f32, 0x3a as f32];
-    const BOTTOM: [f32; 3] = [0x8a as f32, 0x2b as f32, 0x55 as f32];
+    let (top, bottom) = WALLPAPER_PRESETS[(preset as usize) % WALLPAPER_PRESETS.len()];
     let mut pixels = Vec::with_capacity((H * 4) as usize);
     for y in 0..H {
         let t = y as f32 / (H - 1) as f32;
-        let channel = |i: usize| (TOP[i] + (BOTTOM[i] - TOP[i]) * t) as u8;
+        let channel = |i: usize| (top[i] + (bottom[i] - top[i]) * t) as u8;
         pixels.extend_from_slice(&[channel(2), channel(1), channel(0), 0xff]);
     }
     MemoryRenderBuffer::from_slice(

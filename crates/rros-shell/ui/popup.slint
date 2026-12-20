@@ -1,0 +1,63 @@
+import { Theme } from "theme.slint";
+
+export component Popup inherits Window {
+    in property <string> heading;
+    in property <string> detail;
+    in-out property <bool> open;
+    callback settings-clicked;
+    callback dismiss;
+
+    title: "rros-popup";
+    no-frame: true;
+    width: 240px;
+    height: vbox.preferred-height + 2 * Theme.spacing + 2px;
+    background: transparent;
+    default-font-size: Theme.font-size;
+
+    // Click on empty popup space dismisses; declared first so content stays on top.
+    TouchArea {
+        clicked => { root.dismiss(); }
+    }
+
+    box := Rectangle {
+        width: root.width;
+        height: root.height;
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.surface-hover;
+        vbox := VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding: Theme.spacing;
+            spacing: Theme.spacing;
+            Text {
+                text: root.heading;
+                color: Theme.text;
+                font-weight: 600;
+                font-size: Theme.font-size;
+            }
+            Text {
+                text: root.detail;
+                color: Theme.text-muted;
+                font-size: Theme.font-size;
+            }
+            Rectangle {
+                width: settings-label.preferred-width + 2 * Theme.spacing;
+                height: Theme.panel-height - 12px;
+                border-radius: Theme.radius;
+                background: stb.pressed ? Theme.accent.darker(15%) : stb.has-hover ? Theme.accent : transparent;
+                stb := TouchArea {
+                    clicked => { root.settings-clicked(); }
+                }
+                settings-label := Text {
+                    text: "Network settings…";
+                    color: stb.has-hover ? #ffffff : Theme.accent;
+                    font-size: Theme.font-size;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

@@ -82,17 +82,30 @@ fn add_client(
 
 impl Rros {
     fn handle_command(&mut self, command: Command) {
-        let (Command::Activate(id) | Command::Toggle(id) | Command::Close(id)) = command;
-        let Some(window) = self.window_by_id(id) else {
-            return;
-        };
         match command {
-            Command::Activate(_) => self.activate(&window),
-            Command::Toggle(_) if self.focused_window().as_ref() == Some(&window) => {
-                self.minimize(&window)
+            Command::SetWallpaper(id) => {
+                self.wallpaper_id = id;
+                self.wallpaper = crate::render::wallpaper_buffer(id);
             }
-            Command::Toggle(_) => self.activate(&window),
-            Command::Close(_) => window.toplevel().unwrap().send_close(),
+            Command::SetFocusFollowsMouse(on) => self.focus_follows_mouse = on,
+            Command::Activate(_) | Command::Toggle(_) | Command::Close(_) => {
+                let id = match command {
+                    Command::Activate(id) | Command::Toggle(id) | Command::Close(id) => id,
+                    _ => unreachable!(),
+                };
+                let Some(window) = self.window_by_id(id) else {
+                    return;
+                };
+                match command {
+                    Command::Activate(_) => self.activate(&window),
+                    Command::Toggle(_) if self.focused_window().as_ref() == Some(&window) => {
+                        self.minimize(&window)
+                    }
+                    Command::Toggle(_) => self.activate(&window),
+                    Command::Close(_) => window.toplevel().unwrap().send_close(),
+                    _ => unreachable!(),
+                }
+            }
         }
     }
 

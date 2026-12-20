@@ -2,7 +2,8 @@
 //!
 //! Compositor -> shell: a window list snapshot, one `W` line per window followed by `E`:
 //!   `W\t<id>\t<state>\t<app_id>\t<title>` where state is `f` (focused), `m` (minimized) or `-`.
-//! Shell -> compositor: `activate <id>`, `toggle <id>`, `close <id>`.
+//! Shell -> compositor: `activate <id>`, `toggle <id>`, `close <id>`,
+//!   `wallpaper <n>`, `ffwm <0|1>`.
 
 use std::path::PathBuf;
 
@@ -28,6 +29,10 @@ pub enum Command {
     /// Taskbar click: minimize if focused, otherwise activate.
     Toggle(u64),
     Close(u64),
+    /// Wallpaper gradient preset index.
+    SetWallpaper(u8),
+    /// Focus follows mouse toggle.
+    SetFocusFollowsMouse(bool),
 }
 
 /// Socket path for the compositor serving the given Wayland display name.
@@ -100,16 +105,19 @@ impl Command {
             Command::Activate(id) => format!("activate {id}\n"),
             Command::Toggle(id) => format!("toggle {id}\n"),
             Command::Close(id) => format!("close {id}\n"),
+            Command::SetWallpaper(n) => format!("wallpaper {n}\n"),
+            Command::SetFocusFollowsMouse(on) => format!("ffwm {}\n", *on as u8),
         }
     }
 
     pub fn parse(line: &str) -> Option<Command> {
-        let (verb, id) = line.trim().split_once(' ')?;
-        let id = id.parse().ok()?;
+        let (verb, arg) = line.trim().split_once(' ')?;
         match verb {
-            "activate" => Some(Command::Activate(id)),
-            "toggle" => Some(Command::Toggle(id)),
-            "close" => Some(Command::Close(id)),
+            "activate" => Some(Command::Activate(arg.parse().ok()?)),
+            "toggle" => Some(Command::Toggle(arg.parse().ok()?)),
+            "close" => Some(Command::Close(arg.parse().ok()?)),
+            "wallpaper" => Some(Command::SetWallpaper(arg.parse().ok()?)),
+            "ffwm" => Some(Command::SetFocusFollowsMouse(matches!(arg, "1" | "true"))),
             _ => None,
         }
     }
@@ -148,7 +156,13 @@ mod tests {
 
     #[test]
     fn command_round_trip() {
-        for cmd in [Command::Activate(3), Command::Toggle(4), Command::Close(5)] {
+        for cmd in [
+            Command::Activate(3),
+            Command::Toggle(4),
+            Command::Close(5),
+            Command::SetWallpaper(2),
+            Command::SetFocusFollowsMouse(true),
+        ] {
             assert_eq!(Command::parse(&cmd.encode()), Some(cmd));
         }
         assert_eq!(Command::parse("bogus 1"), None);

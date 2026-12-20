@@ -1,5 +1,7 @@
 import { Theme } from "theme.slint";
 export { Launcher, AppEntry } from "launcher.slint";
+export { Popup } from "popup.slint";
+export { Settings } from "settings.slint";
 
 export struct TaskItem {
     id: int,
@@ -40,14 +42,63 @@ component PanelButton inherits Rectangle {
     }
 }
 
+component TrayButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+    width: max(Theme.panel-height, wifi-label.preferred-width + Theme.icon-size + 3 * Theme.spacing);
+    height: Theme.panel-height - 8px;
+    border-radius: Theme.radius;
+    background: ta.pressed ? Theme.surface-hover.darker(10%) : ta.has-hover || root.active ? Theme.surface-hover : transparent;
+    HorizontalLayout {
+        alignment: center;
+        padding-left: Theme.spacing;
+        padding-right: Theme.spacing;
+        spacing: Theme.spacing;
+        Image {
+            width: Theme.icon-size;
+            height: Theme.icon-size;
+            source: root.icon;
+            colorize: Theme.text;
+            vertical-alignment: center;
+        }
+        wifi-label := Text {
+            text: root.label;
+            color: Theme.text;
+            font-size: Theme.font-size;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    Rectangle {
+        visible: root.active;
+        y: parent.height - 3px;
+        height: 3px;
+        width: parent.width - 2 * Theme.radius;
+        background: Theme.accent;
+        border-radius: 1.5px;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
 export component Panel inherits Window {
     in property <string> clock;
     in property <[TaskItem]> tasks;
     in property <bool> launcher-open;
+    in property <image> wifi-img;
+    in property <image> settings-img;
+    in property <bool> wifi-open;
+    in property <bool> wifi-connected;
+    in property <string> wifi-label;
     in-out property <bool> dark <=> Theme.dark;
     in-out property <bool> touch <=> Theme.touch;
     callback launcher-clicked;
     callback task-clicked(int);
+    callback wifi-clicked;
+    callback settings-clicked;
 
     title: "rros-panel";
     no-frame: true;
@@ -73,6 +124,17 @@ export component Panel inherits Window {
             clicked => { root.task-clicked(task.id); }
         }
         Rectangle { horizontal-stretch: 1; }
+        TrayButton {
+            icon: root.wifi-img;
+            label: root.wifi-label;
+            active: root.wifi-open;
+            clicked => { root.wifi-clicked(); }
+        }
+        TrayButton {
+            icon: root.settings-img;
+            label: "";
+            clicked => { root.settings-clicked(); }
+        }
         PanelButton {
             label: root.dark ? "Light" : "Dark";
             clicked => { root.dark = !root.dark; }

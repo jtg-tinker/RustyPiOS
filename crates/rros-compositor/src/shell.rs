@@ -22,6 +22,7 @@ const MAX_FIXUPS: u8 = 8;
 pub enum Role {
     Panel,
     Launcher,
+    Popup,
     App,
 }
 
@@ -56,6 +57,7 @@ pub fn role(window: &Window) -> Role {
     match toplevel_info(toplevel.wl_surface()) {
         (app_id, title) if app_id == SHELL_APP_ID && title == "rros-panel" => Role::Panel,
         (app_id, title) if app_id == SHELL_APP_ID && title == "rros-launcher" => Role::Launcher,
+        (app_id, title) if app_id == SHELL_APP_ID && title == "rros-popup" => Role::Popup,
         _ => Role::App,
     }
 }
@@ -93,7 +95,7 @@ impl Rros {
 
     /// Keeps shell surfaces stacked above application windows.
     pub fn raise_panel(&mut self) {
-        for wanted in [Role::Panel, Role::Launcher] {
+        for wanted in [Role::Launcher, Role::Panel, Role::Popup] {
             if let Some(window) = self.find_role(wanted) {
                 self.space.raise_element(&window, false);
             }
@@ -166,6 +168,23 @@ impl Rros {
                 }
                 if first_commit {
                     self.focus_window(Some(window.clone()));
+                }
+            }
+            Role::Popup => {
+                // Anchored just above the panel's right edge; size comes from the client.
+                if window.geometry().size.w > 0 {
+                    let panel_h = self
+                        .find_role(Role::Panel)
+                        .map(|p| p.geometry().size.h)
+                        .unwrap_or(DEFAULT_PANEL_HEIGHT);
+                    let loc = output.loc
+                        + Point::from((
+                            output.size.w - window.geometry().size.w - 8,
+                            output.size.h - panel_h - window.geometry().size.h - 4,
+                        ));
+                    if self.space.element_location(window) != Some(loc) {
+                        self.space.map_element(window.clone(), loc, false);
+                    }
                 }
             }
         }

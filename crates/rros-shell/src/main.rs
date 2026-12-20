@@ -1,7 +1,13 @@
 mod apps;
 mod ipc;
+mod wifi;
 
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    path::PathBuf,
+    rc::Rc,
+    time::Duration,
+};
 
 use rros_ipc::{Command, WindowState};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -18,10 +24,66 @@ fn clock_text() -> SharedString {
         .into()
 }
 
+fn settings_file() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .map(|dir| dir.join("rros/settings.conf"))
+}
+
+/// (accent, wallpaper, focus_follows_mouse) persisted in ~/.config/rros/settings.conf.
+#[derive(Clone, Copy)]
+struct Prefs {
+    accent: i32,
+    wallpaper: i32,
+    ffwm: bool,
+}
+
+fn load_prefs() -> Prefs {
+    let mut prefs = Prefs {
+        accent: 0,
+        wallpaper: 0,
+        ffwm: false,
+    };
+    let Some(text) = settings_file().and_then(|p| std::fs::read_to_string(p).ok()) else {
+        return prefs;
+    };
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        match (key.trim(), value.trim()) {
+            ("accent", v) => prefs.accent = v.parse().unwrap_or(0),
+            ("wallpaper", v) => prefs.wallpaper = v.parse().unwrap_or(0),
+            ("focus_follows_mouse", "1" | "true") => prefs.ffwm = true,
+            _ => {}
+        }
+    }
+    prefs
+}
+
+fn save_prefs(prefs: Prefs) {
+    let Some(path) = settings_file() else {
+        return;
+    };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(
+        path,
+        format!(
+            "accent={}\nwallpaper={}\nfocus_follows_mouse={}\n",
+            prefs.accent, prefs.wallpaper, prefs.ffwm as u8
+        ),
+    );
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     let panel = Panel::new()?;
     slint::set_xdg_app_id(SHELL_APP_ID)?;
     let launcher = Launcher::new()?;
+    let popup = Popup::new()?;
+    let settings_win = Settings::new()?;
 
     panel.set_clock(clock_text());
     let clock_timer = Timer::default();
@@ -31,6 +93,14 @@ fn main() -> Result<(), slint::PlatformError> {
             panel.set_clock(clock_text());
         }
     });
+
+    let prefs = Rc::new(RefCell::new(load_prefs()));
+    {
+        let p = *prefs.borrow();
+        settings_win.set_accent(p.accent);
+        settings_win.set_wallpaper(p.wallpaper);
+        settings_win.set_ffwm(p.ffwm);
+    }
 
     let weak_panel = panel.as_weak();
     let compositor = ipc::Compositor::connect(move |windows| {
@@ -52,7 +122,118 @@ fn main() -> Result<(), slint::PlatformError> {
             panel.set_tasks(ModelRc::new(VecModel::from(tasks)));
         });
     });
-    panel.on_task_clicked(move |id| compositor.send(Command::Toggle(id as u64)));
+    // Re-assert persisted compositor settings (covers a shell restart).
+    {
+        let p = *prefs.borrow();
+        compositor.send(Command::SetWallpaper(p.wallpaper as u8));
+        compositor.send(Command::SetFocusFollowsMouse(p.ffwm));
+    }
+    panel.on_task_clicked({
+        let compositor = compositor.clone();
+        move |id| compositor.send(Command::Toggle(id as u64))
+    });
+
+    // --- WiFi tray + popup -------------------------------------------------
+    wifi::start(&panel, &popup, &settings_win);
+
+    let weak_panel = panel.as_weak();
+    let weak_popup = popup.as_weak();
+    panel.on_wifi_clicked(move || {
+        let (panel, popup) = (weak_panel.unwrap(), weak_popup.unwrap());
+        let open = !panel.get_wifi_open();
+        panel.set_wifi_open(open);
+        if open {
+            let _ = popup.show();
+        } else {
+            let _ = popup.hide();
+        }
+    });
+
+    // --- Settings window ---------------------------------------------------
+    let settings_open = Rc::new(std::cell::Cell::new(false));
+    let weak_settings = settings_win.as_weak();
+    let toggle_settings = {
+        let weak_settings = settings_win.as_weak();
+        let settings_open = settings_open.clone();
+        Rc::new(move || {
+            if let Some(w) = weak_settings.upgrade() {
+                if settings_open.get() {
+                    let _ = w.hide();
+                    settings_open.set(false);
+                } else {
+                    let _ = w.show();
+                    settings_open.set(true);
+                }
+            }
+        })
+    };
+
+    let close_popup = Rc::new({
+        let weak_popup = popup.as_weak();
+        let weak_panel = panel.as_weak();
+        move || {
+            if let Some(popup) = weak_popup.upgrade() {
+                let _ = popup.hide();
+            }
+            if let Some(panel) = weak_panel.upgrade() {
+                panel.set_wifi_open(false);
+            }
+        }
+    });
+    popup.on_dismiss({
+        let close_popup = close_popup.clone();
+        move || close_popup()
+    });
+    popup.on_settings_clicked({
+        let close_popup = close_popup.clone();
+        let toggle_settings = toggle_settings.clone();
+        move || {
+            close_popup();
+            toggle_settings();
+        }
+    });
+
+    panel.on_settings_clicked({
+        let toggle = toggle_settings.clone();
+        move || toggle()
+    });
+
+    let save = prefs.clone();
+    settings_win.on_accent_changed(move |i| {
+        let mut p = save.borrow_mut();
+        p.accent = i;
+        save_prefs(*p);
+    });
+    let save = prefs.clone();
+    let compositor2 = compositor.clone();
+    settings_win.on_wallpaper_changed(move |i| {
+        compositor2.send(Command::SetWallpaper(i as u8));
+        let mut p = save.borrow_mut();
+        p.wallpaper = i;
+        save_prefs(*p);
+    });
+    let save = prefs.clone();
+    let compositor3 = compositor.clone();
+    settings_win.on_ffwm_changed(move |on| {
+        compositor3.send(Command::SetFocusFollowsMouse(on));
+        let mut p = save.borrow_mut();
+        p.ffwm = on;
+        save_prefs(*p);
+    });
+    settings_win.on_network_clicked(move || {
+        let _ = std::process::Command::new("sh")
+            .arg("-c")
+            .arg("lxterminal -e nmtui >/dev/null 2>&1 &")
+            .stdin(std::process::Stdio::null())
+            .status();
+    });
+    let dismiss_open = settings_open.clone();
+    settings_win.on_dismiss(move || {
+        if let Some(w) = weak_settings.upgrade() {
+            let _ = w.hide();
+        }
+        dismiss_open.set(false);
+    });
 
     // Apps are loaded when the launcher opens, so newly installed ones show up without a restart.
     let all_apps: Rc<RefCell<Vec<apps::App>>> = Rc::default();

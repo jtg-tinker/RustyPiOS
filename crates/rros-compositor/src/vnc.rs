@@ -156,10 +156,11 @@ fn handle_client(mut stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<
     loop {
         match read_byte(&mut stream)? {
             Some(0) => {
-                // SetPixelFormat: we always send our native 32bpp; just warn if
-                // the client requested something else.
-                read_msg(&mut stream, &mut buf[..19])?;
-                if !warned_pixfmt && (buf[3] != 32 || buf[4] != 24 || buf[6] != 1) {
+                // SetPixelFormat: pad u8 + 16-byte pixfmt. We always send our
+                // native 32bpp; just warn if the client requested something else.
+                read_msg(&mut stream, &mut buf[..17])?;
+                // pixfmt: bpp u8, depth u8, bigendian u8, truecolour u8, ...
+                if !warned_pixfmt && (buf[1] != 32 || buf[2] != 24 || buf[4] != 1) {
                     tracing::warn!("vnc: client requested non-native pixel format");
                     warned_pixfmt = true;
                 }
@@ -192,12 +193,12 @@ fn handle_client(mut stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<
                 });
             }
             Some(4) => {
-                // PointerEvent: mask u8, x u16, y u16
-                read_msg(&mut stream, &mut buf[..5])?;
+                // PointerEvent: mask u8, pad u8, x u16, y u16
+                read_msg(&mut stream, &mut buf[..6])?;
                 let _ = shared.input_tx.send(VncEvent::Pointer {
                     mask: buf[0],
-                    x: u16::from_be_bytes([buf[1], buf[2]]) as i32,
-                    y: u16::from_be_bytes([buf[3], buf[4]]) as i32,
+                    x: u16::from_be_bytes([buf[2], buf[3]]) as i32,
+                    y: u16::from_be_bytes([buf[4], buf[5]]) as i32,
                 });
             }
             Some(5) => {

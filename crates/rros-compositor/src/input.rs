@@ -95,6 +95,21 @@ impl Rros {
                     },
                 );
                 pointer.frame(self);
+
+                // Focus follows mouse: hovering a different toplevel focuses it.
+                // Panel and desktop are ignored so keyboard focus is kept.
+                if self.focus_follows_mouse && !pointer.is_grabbed() {
+                    let under = self
+                        .space
+                        .element_under(pos)
+                        .map(|(w, _)| w.clone())
+                        .filter(|w| !crate::shell::is_panel(w));
+                    if let Some(window) = under
+                        && self.focused_window().as_ref() != Some(&window)
+                    {
+                        self.focus_window_at(pos, SERIAL_COUNTER.next_serial());
+                    }
+                }
             }
             InputEvent::TouchDown { event, .. } => {
                 let (Some(touch), Some(pos)) = (self.seat.get_touch(), self.touch_location(&event))
@@ -250,8 +265,11 @@ impl Rros {
 
     fn focus_window_at(&mut self, pos: Point<f64, Logical>, _serial: Serial) {
         match self.space.element_under(pos).map(|(w, _)| w.clone()) {
-            // Clicking the panel must not steal focus, so taskbar buttons know which app is active.
-            Some(window) if crate::shell::is_panel(&window) => {}
+            // Clicking the panel or a popup must not steal focus, so taskbar
+            // buttons know which app is active.
+            Some(window)
+                if crate::shell::is_panel(&window)
+                    || crate::shell::role(&window) == crate::shell::Role::Popup => {}
             Some(window) => self.focus_window(Some(window)),
             None => {
                 let serial = SERIAL_COUNTER.next_serial();

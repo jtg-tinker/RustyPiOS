@@ -290,16 +290,16 @@ impl Rros {
                     &elements,
                     CLEAR_COLOR,
                 )?;
-                // Only pay for glReadPixels when a client is connected and the
-                // frame actually changed — or once when a new client joins so
-                // it has a frame for ServerInit.
+                // Only pay for glReadPixels when a client is connected, the
+                // frame actually changed, AND this buffer will be queued —
+                // an unqueued spare buffer does not necessarily hold the
+                // displayed image, so capturing it can publish garbage.
                 let vnc_clients = self.vnc.as_ref().map(|v| v.client_count()).unwrap_or(0);
                 let new_client = vnc_clients > kms.vnc_seen_clients;
                 kms.vnc_seen_clients = vnc_clients;
                 let vnc_copy = if vnc_clients > 0
-                    && (new_client
-                        || (result.damage.is_some()
-                            && kms.vnc_last_capture.elapsed() >= VNC_MIN_INTERVAL))
+                    && result.damage.is_some()
+                    && (new_client || kms.vnc_last_capture.elapsed() >= VNC_MIN_INTERVAL)
                 {
                     kms.vnc_last_capture = Instant::now();
                     let size = kms

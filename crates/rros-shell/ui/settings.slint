@@ -1,0 +1,201 @@
+import { Theme } from "theme.slint";
+
+component SectionTitle inherits Text {
+    color: Theme.text-muted;
+    font-size: Theme.font-size - 2px;
+}
+
+component Toggle inherits Rectangle {
+    in property <bool> checked;
+    in-out property <string> label;
+    callback toggled(bool);
+    height: 28px;
+    background: transparent;
+    HorizontalLayout {
+        spacing: Theme.spacing;
+        Text {
+            text: root.label;
+            color: Theme.text;
+            font-size: Theme.font-size;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Rectangle {
+            width: 40px;
+            height: 22px;
+            border-radius: 11px;
+            background: root.checked ? Theme.accent : Theme.surface-hover;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: #ffffff;
+                x: root.checked ? parent.width - self.width - 2px : 2px;
+                y: 2px;
+            }
+        }
+    }
+    TouchArea {
+        clicked => { root.toggled(!root.checked); }
+    }
+}
+
+export component Settings inherits Window {
+    in-out property <int> accent;
+    in-out property <int> wallpaper;
+    in-out property <bool> ffwm;
+    in property <string> wifi-detail;
+    callback accent-changed(int);
+    callback wallpaper-changed(int);
+    callback ffwm-changed(bool);
+    callback network-clicked;
+    callback dismiss;
+
+    title: "rros-settings";
+    no-frame: true;
+    width: 380px;
+    height: content.preferred-height + 2 * Theme.spacing;
+    background: transparent;
+    default-font-size: Theme.font-size;
+
+    init => {
+        Theme.accent = root.accent_color;
+    }
+
+    out property <brush> accent_color:
+        root.accent == 0 ? #e95420 :
+        root.accent == 1 ? #3a7bd5 :
+        root.accent == 2 ? #2e9e5b :
+        root.accent == 3 ? #8a4fd3 :
+        root.accent == 4 ? #d33a3a : #1f9e9e;
+
+    in property <[brush]> accent_colors: [#e95420, #3a7bd5, #2e9e5b, #8a4fd3, #d33a3a, #1f9e9e];
+
+    out property <[brush]> wallpaper_swatches: [#8a2b55, #1f6f8b, #8a4b1f, #2e6b4f];
+
+    frame := Rectangle {
+        width: root.width;
+        height: root.height;
+        background: Theme.surface;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.surface-hover;
+        content := VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding: Theme.spacing;
+        spacing: Theme.spacing;
+
+        HorizontalLayout {
+            Text {
+                text: "Settings";
+                color: Theme.text;
+                font-size: Theme.font-size + 4px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: Theme.radius;
+                background: close-btn.has-hover ? Theme.surface-hover : transparent;
+                close-btn := TouchArea {
+                    clicked => { root.dismiss(); }
+                }
+                Text {
+                    text: "×";
+                    color: Theme.text;
+                    font-size: Theme.font-size + 6px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        SectionTitle { text: "Appearance"; }
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            Text {
+                text: "Accent";
+                color: Theme.text;
+                font-size: Theme.font-size;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            for color[i] in root.accent_colors: Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                background: color;
+                border-width: root.accent == i ? 2px : 0px;
+                border-color: Theme.text;
+                TouchArea {
+                    clicked => { Theme.accent = color; root.accent = i; root.accent-changed(i); }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.spacing;
+            Text {
+                text: "Wallpaper";
+                color: Theme.text;
+                font-size: Theme.font-size;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            for grad[i] in root.wallpaper_swatches: Rectangle {
+                width: 40px;
+                height: 24px;
+                border-radius: 4px;
+                background: grad;
+                border-width: root.wallpaper == i ? 2px : 0px;
+                border-color: Theme.text;
+                TouchArea {
+                    clicked => { root.wallpaper = i; root.wallpaper-changed(i); }
+                }
+            }
+        }
+
+        SectionTitle { text: "Behavior"; }
+        Toggle {
+            label: "Focus follows mouse";
+            checked: root.ffwm;
+            toggled(v) => { root.ffwm = v; root.ffwm-changed(v); }
+        }
+        Toggle {
+            label: "Dark mode";
+            checked: Theme.dark;
+            toggled(v) => { Theme.dark = v; }
+        }
+        Toggle {
+            label: "Touch mode";
+            checked: Theme.touch;
+            toggled(v) => { Theme.touch = v; }
+        }
+
+        SectionTitle { text: "Network"; }
+        Text {
+            text: root.wifi-detail;
+            color: Theme.text-muted;
+            font-size: Theme.font-size;
+        }
+        Rectangle {
+            width: net-label.preferred-width + 2 * Theme.spacing;
+            height: Theme.panel-height - 12px;
+            border-radius: Theme.radius;
+            background: nst.pressed ? Theme.accent.darker(15%) : nst.has-hover ? Theme.accent : transparent;
+            nst := TouchArea {
+                clicked => { root.network-clicked(); }
+            }
+            net-label := Text {
+                text: "Network settings…";
+                color: nst.has-hover ? #ffffff : Theme.accent;
+                font-size: Theme.font-size;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        }
+    }
+}

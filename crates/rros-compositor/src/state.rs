@@ -1,4 +1,8 @@
-use std::{ffi::OsString, sync::Arc};
+use std::{
+    ffi::OsString,
+    path::PathBuf,
+    sync::Arc,
+};
 
 use smithay::{
     backend::renderer::element::memory::MemoryRenderBuffer,
@@ -27,6 +31,42 @@ use smithay::{
 
 use crate::CalloopData;
 
+/// Persisted user settings shared with rros-shell via ~/.config/rros/settings.conf.
+#[derive(Default)]
+pub struct ShellSettings {
+    pub wallpaper: u8,
+    pub focus_follows_mouse: bool,
+}
+
+impl ShellSettings {
+    fn load() -> Self {
+        let mut settings = Self::default();
+        let Some(path) = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+            .map(|dir| dir.join("rros/settings.conf"))
+        else {
+            return settings;
+        };
+        let Ok(contents) = std::fs::read_to_string(path) else {
+            return settings;
+        };
+        for line in contents.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            match (key.trim(), value.trim()) {
+                ("wallpaper", v) => {
+                    settings.wallpaper = v.parse().unwrap_or(0);
+                }
+                ("focus_follows_mouse", "1" | "true") => settings.focus_follows_mouse = true,
+                _ => {}
+            }
+        }
+        settings
+    }
+}
+
 pub struct Rros {
     pub start_time: std::time::Instant,
     pub socket_name: OsString,
@@ -44,6 +84,8 @@ pub struct Rros {
     pub minimized: Vec<(Window, Point<i32, Logical>)>,
     pub ipc_clients: Vec<std::os::unix::net::UnixStream>,
     pub last_snapshot: String,
+    pub wallpaper_id: u8,
+    pub focus_follows_mouse: bool,
     pub vnc: Option<Arc<crate::vnc::Shared>>,
     pub vnc_button_mask: u8,
 
@@ -62,6 +104,8 @@ pub struct Rros {
 impl Rros {
     pub fn new(event_loop: &mut EventLoop<'static, CalloopData>, display: Display<Self>) -> Self {
         let start_time = std::time::Instant::now();
+
+        let settings = ShellSettings::load();
 
         let dh = display.handle();
 
@@ -105,7 +149,7 @@ impl Rros {
             loop_signal,
             loop_handle: event_loop.handle(),
             kms: None,
-            wallpaper: crate::render::wallpaper_buffer(),
+            wallpaper: crate::render::wallpaper_buffer(settings.wallpaper),
             cursor: crate::render::cursor_buffer(),
             windows_opened: 0,
             size_fixups: 0,
@@ -113,6 +157,8 @@ impl Rros {
             minimized: Vec::new(),
             ipc_clients: Vec::new(),
             last_snapshot: rros_ipc::encode_windows(&[]),
+            wallpaper_id: settings.wallpaper,
+            focus_follows_mouse: settings.focus_follows_mouse,
             vnc: None,
             vnc_button_mask: 0,
             socket_name,
