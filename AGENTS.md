@@ -29,12 +29,10 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - Lint: `cargo fmt --check`; clippy must run in the container to cover Linux-only code:
   `docker run --rm -v "$PWD":/src -v rros-target:/target -v rros-cargo-registry:/opt/cargo/registry rros-build cargo clippy --workspace -- -D warnings`
 - Linux arm64 build (for the Pi): `tools/build.sh` -> binaries in `dist/`
-- Deploy to the Pi: `tools/deploy.sh` (defaults to `user@pi-host`, key `~/.ssh/id_ed25519_rros`,
-  remote dir `/usr/local/bin`)
-- Run nested on the Pi's existing desktop (labwc) over SSH and screenshot it:
-  `export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0; /usr/local/bin/rros-compositor -c /usr/local/bin/rros-shell`
-  then `grim /tmp/shot.png`
-- Run directly on the Pi's screen: copy `tools/pi-run-kms.sh` to the Pi and run `sh pi-run-kms.sh 12`. It switches
+- Deploy to the Pi: `tools/deploy.sh <user@pi-host>` (or set `RROS_PI`); binaries land in
+  `/usr/local/bin` and `rros-session.service` restarts. SSH key via `RROS_SSH_KEY`.
+- Run directly on the Pi's screen: copy `tools/pi-run-kms.sh` to the Pi and run
+  `sudo sh pi-run-kms.sh 12`. It switches
   to VT 8, starts the compositor as a logind session via `systemd-run -p PAMName=login -p TTYPath=/dev/tty8`,
   captures `/tmp/rros-kms.png` with ffmpeg kmsgrab, then returns to the desktop on VT 7. The VT must be active
   before the compositor starts or it cannot become DRM master.
@@ -43,9 +41,9 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - In the compositor: Ctrl+Alt+Backspace quits, Ctrl+Alt+Fn switches VT.
 
 ## Test Pi
-- Pi 3B Rev 1.2, **running the RaspberryRustOS image** (flashed 2026-12-18 build; boots straight to our
-  desktop on tty7). User `pi` @ `pi-host` / pi-host, key `~/.ssh/id_ed25519_rros`,
-  passwordless sudo, ssh enabled. The earlier labwc-based test install (pi@pi-host) is gone.
+- Pi 3B Rev 1.2, **running the RaspberryRustOS image** (boots straight to our
+  desktop on tty7). Reachable over SSH — host/user/key are whatever you configure for
+  `tools/deploy.sh` (`RROS_PI`, `RROS_SSH_KEY`), passwordless sudo, ssh enabled.
 - Iterate on it: `tools/build.sh && tools/deploy.sh` → binaries land in /usr/local/bin and
   `rros-session.service` restarts (Ctrl+Alt+Backspace also respawns it via Restart=on-failure).
 - Perf notes: CPU governor is pinned to `performance` (tmpfiles.d rros-cpu.conf — Pi3B idled at
@@ -58,7 +56,7 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
   glReadPixels on the bound FBO (renderer.copy_framebuffer needs PBO/GLES3, absent on vc4's GLES2)
   and only runs on damage or a new client, ~3 fps max (VNC_MIN_INTERVAL 300ms). Pixels are
   R,G,B,A memory order (declared shifts 0/8/16 in ServerInit). Works with macOS Screen Sharing
-  (`open vnc://pi-host:5900`). Remote pointer/key input injects via the seat.
+  (`open vnc://<pi-host>:5900`). Remote pointer/key input injects via the seat.
 - Flashing the image: Raspberry Pi Imager or `dd` in Terminal both work; raw SD-card
   writes may require Full Disk Access on macOS.
 
@@ -84,7 +82,7 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - Wallpaper is a gradient drawn by the compositor from a 1x256 texture (`render.rs`), not a client surface, to
   save memory. Render order is built by hand in `output_elements`: cursor, windows, wallpaper.
 - Test a normal app inside the compositor on the Pi with e.g.
-  `sh rros/run-kms.sh 14 "/usr/local/bin/rros-shell & sleep 3; GDK_BACKEND=wayland lxterminal"`.
+  `sudo sh tools/pi-run-kms.sh 14 "/usr/local/bin/rros-shell & sleep 3; GDK_BACKEND=wayland lxterminal"`.
 - Target is arm64 (matches the test Pi). 32-bit armhf cross-build was tried and works but is not used.
 - Pi 3B GPU (VC4) is OpenGL ES 2.0 only: always request GLES (2, 0) contexts, never Smithay's default (3, 0).
 - `slint::set_xdg_app_id` must be called after the first component is created.
