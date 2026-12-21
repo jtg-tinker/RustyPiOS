@@ -16,7 +16,9 @@ use smithay::{
         renderer::{
             Bind, ImportDma,
             damage::OutputDamageTracker,
+            element::{Element, RenderElement},
             gles::{GlesRenderer, ffi},
+            Frame, Renderer,
         },
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
         udev::{all_gpus, primary_gpu},
@@ -32,7 +34,7 @@ use smithay::{
         input::Libinput,
         rustix::fs::OFlags,
     },
-    utils::{DeviceFd, Point, Transform},
+    utils::{DeviceFd, Point, Rectangle, Scale, Transform},
     wayland::dmabuf::{
         DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier,
     },
@@ -284,70 +286,81 @@ impl Rros {
                 &self.wallpaper,
                 Some((&self.cursors[cursor_kind.index()], cursor_pos)),
             )?;
-            let (damage, sync, vnc_copy) = {
-                let mut framebuffer = kms.renderer.bind(&mut dmabuf)?;
-                let result = kms.damage_tracker.render_output(
-                    &mut kms.renderer,
-                    &mut framebuffer,
-                    age as usize,
-                    &elements,
-                    CLEAR_COLOR,
-                )?;
-                // Only pay for glReadPixels when a client is connected, the
-                // frame actually changed, AND this buffer will be queued —
-                // an unqueued spare buffer does not necessarily hold the
-                // displayed image, so capturing it can publish garbage.
-                let vnc_on = self.vnc.as_ref().is_some_and(|v| v.enabled());
-                let vnc_clients = self.vnc.as_ref().map(|v| v.client_count()).unwrap_or(0);
-                let new_client = vnc_clients > kms.vnc_seen_clients;
-                kms.vnc_seen_clients = vnc_clients;
-                let vnc_copy = if vnc_on
-                    && vnc_clients > 0
-                    && result.damage.is_some()
-                    && (new_client || kms.vnc_last_capture.elapsed() >= VNC_MIN_INTERVAL)
-                {
-                    kms.vnc_last_capture = Instant::now();
-                    let size = kms
-                        .output
-                        .current_mode()
-                        .map(|m| m.size)
-                        .unwrap_or_default();
-                    // GLES2 has no PBO support, so renderer.copy_framebuffer can't be
-                    // used; read the still-bound target FBO directly instead.
-                    let mut pixels = vec![0u8; (size.w.max(0) * size.h.max(0) * 4) as usize];
-                    match kms.renderer.with_context(|gl| unsafe {
-                        gl.ReadPixels(
-                            0,
-                            0,
-                            size.w,
-                            size.h,
-                            ffi::RGBA,
-                            ffi::UNSIGNED_BYTE,
-                            pixels.as_mut_ptr().cast(),
-                        );
-                        gl.GetError()
-                    }) {
-                        Ok(ffi::NO_ERROR) => Some((size.w as u32, size.h as u32, pixels)),
-                        Ok(err) => {
-                            tracing::warn!("vnc: glReadPixels failed: {err:#x}");
-                            None
-                        }
-                        Err(err) => {
-                            tracing::warn!("vnc: gl context error: {err}");
-                            None
-                        }
-                    }
-                } else {
-                    None
-                };
-                (result.damage.cloned(), result.sync, vnc_copy)
-            };
-            if damage.is_none() {
+            // The damage tracker only decides WHETHER the frame changed; every
+            // element is then drawn in full. Scissored rendering left stale
+            // pixels in vacated regions on the physical display.
+            let has_damage = kms
+                .damage_tracker
+                .damage_output(age as usize, &elements)
+                .map(|(damage, _)| damage.is_some())?;
+            if !has_damage {
                 // Nothing queued, but the buffer still holds the last frame —
                 // publish it so idle desktops stay visible over VNC.
-                return Ok((false, vnc_copy));
+                return Ok((false, None));
             }
-            kms.surface.queue_buffer(Some(sync), damage, ())?;
+            let output_size = kms
+                .output
+                .current_mode()
+                .map(|m| m.size)
+                .unwrap_or_default();
+            let output_scale = Scale::from(kms.output.current_scale().fractional_scale());
+            let mut framebuffer = kms.renderer.bind(&mut dmabuf)?;
+            let mut frame =
+                kms.renderer
+                    .render(&mut framebuffer, output_size, Transform::Normal)?;
+            frame.clear(CLEAR_COLOR.into(), &[Rectangle::from_size(output_size)])?;
+            for element in elements.iter().rev() {
+                let geo = element.geometry(output_scale);
+                let whole = [Rectangle::from_size(geo.size)];
+                element.draw(&mut frame, element.src(), geo, &whole, &[])?;
+            }
+            let sync = frame.finish()?;
+            // Only pay for glReadPixels when a client is connected and this
+            // buffer will be queued — an unqueued spare buffer does not
+            // necessarily hold the displayed image, so capturing it can
+            // publish garbage.
+            let vnc_on = self.vnc.as_ref().is_some_and(|v| v.enabled());
+            let vnc_clients = self.vnc.as_ref().map(|v| v.client_count()).unwrap_or(0);
+            let new_client = vnc_clients > kms.vnc_seen_clients;
+            kms.vnc_seen_clients = vnc_clients;
+            let vnc_copy = if vnc_on
+                && vnc_clients > 0
+                && (new_client || kms.vnc_last_capture.elapsed() >= VNC_MIN_INTERVAL)
+            {
+                kms.vnc_last_capture = Instant::now();
+                let size = output_size;
+                // GLES2 has no PBO support, so renderer.copy_framebuffer can't be
+                // used; read the still-bound target FBO directly instead.
+                let mut pixels = vec![0u8; (size.w.max(0) * size.h.max(0) * 4) as usize];
+                match kms.renderer.with_context(|gl| unsafe {
+                    gl.ReadPixels(
+                        0,
+                        0,
+                        size.w,
+                        size.h,
+                        ffi::RGBA,
+                        ffi::UNSIGNED_BYTE,
+                        pixels.as_mut_ptr().cast(),
+                    );
+                    gl.GetError()
+                }) {
+                    Ok(ffi::NO_ERROR) => Some((size.w as u32, size.h as u32, pixels)),
+                    Ok(err) => {
+                        tracing::warn!("vnc: glReadPixels failed: {err:#x}");
+                        None
+                    }
+                    Err(err) => {
+                        tracing::warn!("vnc: gl context error: {err}");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            // vc4 honors FB_DAMAGE_CLIPS but its partial scanout leaves stale
+            // pixels on screen during window moves; send no clips so every
+            // flip updates the whole framebuffer.
+            kms.surface.queue_buffer(Some(sync), None, ())?;
             Ok((true, vnc_copy))
         })();
 
