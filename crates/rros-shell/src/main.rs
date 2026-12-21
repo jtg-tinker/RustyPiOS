@@ -24,19 +24,23 @@ fn clock_text() -> SharedString {
         .into()
 }
 
-fn settings_file() -> Option<PathBuf> {
+fn config_dir() -> Option<PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .map(|dir| dir.join("rros/settings.conf"))
 }
 
-/// (accent, wallpaper, focus_follows_mouse) persisted in ~/.config/rros/settings.conf.
+fn settings_file() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("rros/settings.conf"))
+}
+
+/// (accent, wallpaper, focus_follows_mouse, dark) persisted in ~/.config/rros/settings.conf.
 #[derive(Clone, Copy)]
 struct Prefs {
     accent: i32,
     wallpaper: i32,
     ffwm: bool,
+    dark: bool,
 }
 
 fn load_prefs() -> Prefs {
@@ -44,6 +48,7 @@ fn load_prefs() -> Prefs {
         accent: 0,
         wallpaper: 0,
         ffwm: false,
+        dark: true,
     };
     let Some(text) = settings_file().and_then(|p| std::fs::read_to_string(p).ok()) else {
         return prefs;
@@ -56,6 +61,7 @@ fn load_prefs() -> Prefs {
             ("accent", v) => prefs.accent = v.parse().unwrap_or(0),
             ("wallpaper", v) => prefs.wallpaper = v.parse().unwrap_or(0),
             ("focus_follows_mouse", "1" | "true") => prefs.ffwm = true,
+            ("dark", "0" | "false") => prefs.dark = false,
             _ => {}
         }
     }
@@ -72,10 +78,98 @@ fn save_prefs(prefs: Prefs) {
     let _ = std::fs::write(
         path,
         format!(
-            "accent={}\nwallpaper={}\nfocus_follows_mouse={}\n",
-            prefs.accent, prefs.wallpaper, prefs.ffwm as u8
+            "accent={}\nwallpaper={}\nfocus_follows_mouse={}\ndark={}\n",
+            prefs.accent, prefs.wallpaper, prefs.ffwm as u8, prefs.dark as u8
         ),
     );
+}
+
+/// Sets `key = value` inside the `[Settings]` group of a GTK-style ini file,
+/// preserving all other content.
+fn set_ini_key(path: &PathBuf, key: &str, value: &str) {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut section = None;
+    for (i, line) in lines.iter().enumerate() {
+        if line.trim().eq_ignore_ascii_case("[settings]") {
+            let mut end = lines.len();
+            for (j, next) in lines.iter().enumerate().skip(i + 1) {
+                if next.trim_start().starts_with('[') {
+                    end = j;
+                    break;
+                }
+            }
+            section = Some((i, end));
+            break;
+        }
+    }
+    let pair = format!("{key}={value}");
+    let mut out = String::new();
+    match section {
+        Some((header, end)) => {
+            let mut replaced = false;
+            for (i, line) in lines.iter().enumerate() {
+                if !replaced && i > header && i < end {
+                    if let Some((k, _)) = line.split_once('=') {
+                        if k.trim() == key {
+                            out.push_str(&pair);
+                            out.push('\n');
+                            replaced = true;
+                            continue;
+                        }
+                    }
+                }
+                out.push_str(line);
+                out.push('\n');
+            }
+            if !replaced {
+                // Insert the key directly under the [Settings] header.
+                out.clear();
+                for (i, line) in lines.iter().enumerate() {
+                    out.push_str(line);
+                    out.push('\n');
+                    if i == header {
+                        out.push_str(&pair);
+                        out.push('\n');
+                    }
+                }
+            }
+        }
+        None => {
+            for line in &lines {
+                out.push_str(line);
+                out.push('\n');
+            }
+            out.push_str("[Settings]\n");
+            out.push_str(&pair);
+            out.push('\n');
+        }
+    }
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, out);
+}
+
+/// Propagates the dark-mode preference to GTK3/GTK4 apps (read at app launch)
+/// and to Chromium via the flag file consumed by /etc/chromium.d/.
+fn apply_dark(dark: bool) {
+    let Some(dir) = config_dir() else {
+        return;
+    };
+    set_ini_key(
+        &dir.join("gtk-3.0/settings.ini"),
+        "gtk-application-prefer-dark-theme",
+        if dark { "1" } else { "0" },
+    );
+    set_ini_key(
+        &dir.join("gtk-4.0/settings.ini"),
+        "color-scheme",
+        if dark { "prefer-dark" } else { "prefer-light" },
+    );
+    let rros = dir.join("rros");
+    let _ = std::fs::create_dir_all(&rros);
+    let _ = std::fs::write(rros.join("dark-mode"), if dark { "1" } else { "0" });
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -100,6 +194,8 @@ fn main() -> Result<(), slint::PlatformError> {
         settings_win.set_accent(p.accent);
         settings_win.set_wallpaper(p.wallpaper);
         settings_win.set_ffwm(p.ffwm);
+        apply_dark(p.dark);
+        panel.set_dark(p.dark);
     }
 
     let weak_panel = panel.as_weak();
@@ -220,6 +316,17 @@ fn main() -> Result<(), slint::PlatformError> {
         p.ffwm = on;
         save_prefs(*p);
     });
+    let on_dark = {
+        let prefs = prefs.clone();
+        move |dark: bool| {
+            let mut p = prefs.borrow_mut();
+            p.dark = dark;
+            save_prefs(*p);
+            apply_dark(dark);
+        }
+    };
+    panel.on_dark_changed(on_dark.clone());
+    settings_win.on_dark_changed(on_dark);
     settings_win.on_network_clicked(move || {
         let _ = std::process::Command::new("sh")
             .arg("-c")

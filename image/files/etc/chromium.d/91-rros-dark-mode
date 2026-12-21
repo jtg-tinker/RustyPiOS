@@ -1,0 +1,6 @@
+# Follow the RaspberryRustOS dark-mode setting (~/.config/rros/dark-mode)
+# for Chromium's web content. The file is written by rros-shell whenever the
+# user toggles dark mode, so it is picked up on the next Chromium launch.
+if [ -f "$HOME/.config/rros/dark-mode" ] && [ "$(cat "$HOME/.config/rros/dark-mode" 2>/dev/null)" = "1" ]; then
+    export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --force-dark-mode"
+fi

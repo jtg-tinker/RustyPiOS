@@ -99,6 +99,7 @@ export component Panel inherits Window {
     callback task-clicked(int);
     callback wifi-clicked;
     callback settings-clicked;
+    callback dark-changed(bool);
 
     title: "rros-panel";
     no-frame: true;
@@ -137,7 +138,7 @@ export component Panel inherits Window {
         }
         PanelButton {
             label: root.dark ? "Light" : "Dark";
-            clicked => { root.dark = !root.dark; }
+            clicked => { root.dark = !root.dark; root.dark-changed(root.dark); }
         }
         PanelButton {
             label: root.touch ? "Mouse" : "Touch";
