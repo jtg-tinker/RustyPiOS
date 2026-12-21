@@ -130,3 +130,143 @@ pub fn cursor_buffer() -> MemoryRenderBuffer {
         None,
     )
 }
+
+/// Cursor shapes the compositor can draw. Index into `cursor_buffers()`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CursorKind {
+    Arrow,
+    /// ↔ horizontal double arrow (left/right window edges)
+    EastWest,
+    /// ⇕ vertical double arrow (top/bottom window edges)
+    NorthSouth,
+    /// ╲ diagonal double arrow (top-left / bottom-right corners)
+    DiagDown,
+    /// ╱ diagonal double arrow (top-right / bottom-left corners)
+    DiagUp,
+}
+
+impl CursorKind {
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Hotspot (pointer position within the bitmap) per cursor kind.
+pub const CURSOR_HOTSPOTS: [(i32, i32); 5] = [(0, 0), (11, 11), (11, 11), (11, 11), (11, 11)];
+
+/// Rasterize a cursor bitmap: white fill, black 1px outline, transparent rest.
+fn cursor_raster(w: i32, h: i32, inside: impl Fn(f64, f64) -> bool) -> MemoryRenderBuffer {
+    let mut on = vec![false; (w * h) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            on[(y * w + x) as usize] = inside(x as f64 + 0.5, y as f64 + 0.5);
+        }
+    }
+    let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) as usize;
+            let fill = on[i];
+            let edge = !fill
+                && [(-1, 0), (1, 0), (0, -1), (0, 1)]
+                    .iter()
+                    .any(|(dx, dy)| {
+                        let (nx, ny) = (x + dx, y + dy);
+                        nx >= 0 && ny >= 0 && nx < w && ny < h && on[(ny * w + nx) as usize]
+                    });
+            pixels.extend_from_slice(match (fill, edge) {
+                (true, _) => &[0xff, 0xff, 0xff, 0xff],
+                (_, true) => &[0x00, 0x00, 0x00, 0xff],
+                _ => &[0x00, 0x00, 0x00, 0x00],
+            });
+        }
+    }
+    MemoryRenderBuffer::from_slice(
+        &pixels,
+        Fourcc::Argb8888,
+        (w, h),
+        1,
+        Transform::Normal,
+        None,
+    )
+}
+
+/// Double-headed arrow along unit direction (dx, dy), centered in a 23×23 bitmap.
+fn double_arrow_buffer(dx: f64, dy: f64) -> MemoryRenderBuffer {
+    const S: i32 = 23;
+    let c = S as f64 / 2.0;
+    let len = (dx * dx + dy * dy).sqrt();
+    let (ux, uy) = (dx / len, dy / len);
+    let (nx, ny) = (-uy, ux);
+    cursor_raster(S, S, move |x, y| {
+        let px = x - c;
+        let py = y - c;
+        let t = (px * ux + py * uy).abs();
+        let s = (px * nx + py * ny).abs();
+        const SHAFT_HW: f64 = 1.5;
+        const SHAFT_HALF: f64 = 6.0;
+        const HEAD_LEN: f64 = 4.5;
+        const HEAD_HW: f64 = 4.2;
+        if t <= SHAFT_HALF {
+            s <= SHAFT_HW
+        } else if t <= SHAFT_HALF + HEAD_LEN {
+            let u = (t - SHAFT_HALF) / HEAD_LEN;
+            s <= HEAD_HW * (1.0 - u)
+        } else {
+            false
+        }
+    })
+}
+
+/// All cursor bitmaps, indexed by `CursorKind::index()`.
+pub fn cursor_buffers() -> [MemoryRenderBuffer; 5] {
+    let d = std::f64::consts::FRAC_1_SQRT_2;
+    [
+        cursor_buffer(),
+        double_arrow_buffer(1.0, 0.0),
+        double_arrow_buffer(0.0, 1.0),
+        double_arrow_buffer(d, d),
+        double_arrow_buffer(d, -d),
+    ]
+}
+
+/// Pick the cursor shape for a pointer position: resize arrows near app-window
+/// edges/corners (macOS style), the plain arrow everywhere else.
+pub fn cursor_kind_at(space: &Space<Window>, pos: Point<f64, Logical>) -> CursorKind {
+    const EDGE: f64 = 8.0;
+    for window in space.elements().rev() {
+        let Some(loc) = space.element_location(window) else {
+            continue;
+        };
+        let geo = window.geometry();
+        let x0 = loc.x as f64 + geo.loc.x as f64;
+        let y0 = loc.y as f64 + geo.loc.y as f64;
+        let x1 = x0 + geo.size.w as f64;
+        let y1 = y0 + geo.size.h as f64;
+        if pos.x < x0 - EDGE || pos.x > x1 + EDGE || pos.y < y0 - EDGE || pos.y > y1 + EDGE {
+            continue;
+        }
+        if crate::shell::role(window) != crate::shell::Role::App {
+            return CursorKind::Arrow;
+        }
+        let near_l = pos.x - x0 <= EDGE;
+        let near_r = x1 - pos.x <= EDGE;
+        let near_t = pos.y - y0 <= EDGE;
+        let near_b = y1 - pos.y <= EDGE;
+        let vert = (near_l || near_r) && pos.y >= y0 - EDGE && pos.y <= y1 + EDGE;
+        let horz = (near_t || near_b) && pos.x >= x0 - EDGE && pos.x <= x1 + EDGE;
+        return match (vert, horz) {
+            (true, true) => {
+                if (near_l && near_t) || (near_r && near_b) {
+                    CursorKind::DiagDown
+                } else {
+                    CursorKind::DiagUp
+                }
+            }
+            (true, false) => CursorKind::EastWest,
+            (false, true) => CursorKind::NorthSouth,
+            _ => CursorKind::Arrow,
+        };
+    }
+    CursorKind::Arrow
+}

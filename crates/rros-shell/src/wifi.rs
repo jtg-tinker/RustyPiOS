@@ -34,29 +34,65 @@ fn icon(size: u32, draw: impl Fn(f64, f64) -> bool) -> SharedPixelBuffer<Rgba8Pi
     buf
 }
 
-/// Classic wifi arcs + dot. `level` 0-3 selects how many arcs are lit.
+/// Cellular-style signal bars. `level` 0-4 fills that many bars (left to
+/// right, shortest to tallest); unlit bars are drawn as outlines so a
+/// disconnected icon (level 0) still shows four hollow bars.
 pub fn wifi_icon(level: u8) -> SharedPixelBuffer<Rgba8Pixel> {
     const S: u32 = 24;
-    let (cx, cy) = (12.0, 20.5);
     icon(S, move |x, y| {
-        // dot
-        let d = ((x - cx).powi(2) + (y - (cy - 1.0)).powi(2)).sqrt();
-        if d <= 2.2 {
-            return true;
-        }
+        (0..4u8).any(|i| {
+            let x0 = 0.75 + f64::from(i) * 6.0;
+            let x1 = x0 + 4.0;
+            let h = 5.0 + f64::from(i) * 3.6;
+            let (y0, y1) = (20.5 - h, 20.5);
+            if x < x0 - 1.2 || x > x1 + 1.2 || y < y0 - 1.2 || y > y1 + 1.2 {
+                return false;
+            }
+            if i < level.min(4) {
+                // filled bar
+                x >= x0 && x <= x1 && y >= y0 && y <= y1
+            } else {
+                // outline only (~1.2px stroke)
+                let inner = x > x0 + 1.2 && x < x1 - 1.2 && y > y0 + 1.2 && y < y1 - 1.2;
+                !inner
+            }
+        })
+    })
+}
+
+/// Filled rounded-rectangle test used by the mouse/touch glyphs.
+fn rrect(x: f64, y: f64, x0: f64, y0: f64, x1: f64, y1: f64, r: f64) -> bool {
+    let cx = x.clamp(x0 + r, x1 - r);
+    let cy = y.clamp(y0 + r, y1 - r);
+    (x - cx).powi(2) + (y - cy).powi(2) <= r * r
+}
+
+/// Mouse pointer: rounded body with a scroll-wheel notch.
+pub fn mouse_icon() -> SharedPixelBuffer<Rgba8Pixel> {
+    const S: u32 = 24;
+    icon(S, |x, y| {
+        rrect(x, y, 8.0, 3.0, 16.0, 21.0, 3.5)
+            && !rrect(x, y, 11.0, 7.5, 13.0, 11.5, 0.8)
+    })
+}
+
+/// Touch glyph: fingertip circle with two ripple arcs below it.
+pub fn touch_icon() -> SharedPixelBuffer<Rgba8Pixel> {
+    const S: u32 = 24;
+    icon(S, |x, y| {
+        let (cx, cy) = (12.0, 8.5);
         let dx = x - cx;
         let dy = y - cy;
         let dist = (dx * dx + dy * dy).sqrt();
-        if !(4.0..=11.5).contains(&dist) || dy > -1.0 {
-            return false; // only the upward fan
+        if dist <= 4.2 {
+            return true; // fingertip
         }
-        let angle = dy.atan2(dx); // -pi..pi, up is -pi/2
-        if !(-2.4..=-0.75).contains(&angle) {
+        // two ripple arcs in the lower hemisphere
+        if y <= cy + 1.0 {
             return false;
         }
-        // three arcs at increasing radius; level selects the outermost lit
-        let arc = ((dist - 5.0) / 3.0).round() as i32; // 0,1,2 → radii ~5,8,11
-        arc >= 0 && arc < level.min(3) as i32
+        ((6.5..=8.0).contains(&dist) || (9.5..=11.0).contains(&dist))
+            && dx.abs() < dist * 0.85
     })
 }
 
@@ -139,8 +175,10 @@ fn query() -> WifiStatus {
                     .ok()
                 {
                     status.level = if dbm >= -50 {
+                        4
+                    } else if dbm >= -60 {
                         3
-                    } else if dbm >= -65 {
+                    } else if dbm >= -70 {
                         2
                     } else {
                         1
@@ -167,6 +205,8 @@ fn query() -> WifiStatus {
 pub fn start(panel: &Panel, popup: &Popup, settings: &Settings) {
     let _ = panel.set_wifi_img(Image::from_rgba8(wifi_icon(0)));
     let _ = panel.set_settings_img(Image::from_rgba8(gear_icon()));
+    let _ = panel.set_mouse_img(Image::from_rgba8(mouse_icon()));
+    let _ = panel.set_touch_img(Image::from_rgba8(touch_icon()));
     let _ = popup.set_heading("WiFi".into());
     let _ = popup.set_detail("Checking…".into());
     let weak_panel = panel.as_weak();

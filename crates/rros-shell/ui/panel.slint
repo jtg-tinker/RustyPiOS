@@ -23,7 +23,7 @@ component PanelButton inherits Rectangle {
         x: Theme.spacing;
         width: parent.width - 2 * Theme.spacing;
         text: root.label;
-        color: root.dimmed ? Theme.text-muted : Theme.text;
+        color: root.dimmed ? Theme.text-muted : Theme.panel-text;
         font-size: Theme.font-size;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -60,12 +60,12 @@ component TrayButton inherits Rectangle {
             width: Theme.icon-size;
             height: Theme.icon-size;
             source: root.icon;
-            colorize: Theme.text;
+            colorize: Theme.panel-text;
             vertical-alignment: center;
         }
         wifi-label := Text {
             text: root.label;
-            color: Theme.text;
+            color: Theme.panel-text;
             font-size: Theme.font-size;
             vertical-alignment: center;
             overflow: elide;
@@ -93,6 +93,8 @@ export component Panel inherits Window {
     in property <bool> wifi-open;
     in property <bool> wifi-connected;
     in property <string> wifi-label;
+    in property <image> mouse-img;
+    in property <image> touch-img;
     in-out property <bool> dark <=> Theme.dark;
     in-out property <bool> touch <=> Theme.touch;
     callback launcher-clicked;
@@ -140,13 +142,26 @@ export component Panel inherits Window {
             label: root.dark ? "Light" : "Dark";
             clicked => { root.dark = !root.dark; root.dark-changed(root.dark); }
         }
-        PanelButton {
-            label: root.touch ? "Mouse" : "Touch";
-            clicked => { root.touch = !root.touch; }
+        Rectangle {
+            width: Theme.panel-height;
+            height: Theme.panel-height - 8px;
+            border-radius: Theme.radius;
+            background: mt.pressed ? Theme.surface-hover.darker(10%) : mt.has-hover ? Theme.surface-hover : transparent;
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: Theme.icon-size;
+                height: Theme.icon-size;
+                source: root.touch ? root.touch-img : root.mouse-img;
+                colorize: Theme.panel-text;
+            }
+            mt := TouchArea {
+                clicked => { root.touch = !root.touch; }
+            }
         }
         Text {
             text: root.clock;
-            color: Theme.text;
+            color: Theme.panel-text;
             vertical-alignment: center;
         }
         Rectangle { width: Theme.spacing; }

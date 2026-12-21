@@ -32,7 +32,7 @@ use smithay::{
         input::Libinput,
         rustix::fs::OFlags,
     },
-    utils::{DeviceFd, Transform},
+    utils::{DeviceFd, Point, Transform},
     wayland::dmabuf::{
         DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier,
     },
@@ -272,6 +272,9 @@ impl Rros {
         }
 
         let pointer_location = self.seat.get_pointer().unwrap().current_location();
+        let cursor_kind = crate::render::cursor_kind_at(&self.space, pointer_location);
+        let (hot_x, hot_y) = crate::render::CURSOR_HOTSPOTS[cursor_kind.index()];
+        let cursor_pos = pointer_location - Point::from((hot_x as f64, hot_y as f64));
         let queued = (|| -> Result<(bool, Option<(u32, u32, Vec<u8>)>), Box<dyn Error>> {
             let (mut dmabuf, age) = kms.surface.next_buffer()?;
             let elements = output_elements(
@@ -279,7 +282,7 @@ impl Rros {
                 &self.space,
                 &kms.output,
                 &self.wallpaper,
-                Some((&self.cursor, pointer_location)),
+                Some((&self.cursors[cursor_kind.index()], cursor_pos)),
             )?;
             let (damage, sync, vnc_copy) = {
                 let mut framebuffer = kms.renderer.bind(&mut dmabuf)?;
