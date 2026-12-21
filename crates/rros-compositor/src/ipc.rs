@@ -88,6 +88,12 @@ impl Rros {
                 self.wallpaper = crate::render::wallpaper_buffer(id);
             }
             Command::SetFocusFollowsMouse(on) => self.focus_follows_mouse = on,
+            Command::SetVnc(on) => {
+                self.vnc_enabled = on;
+                if let Some(vnc) = &self.vnc {
+                    vnc.set_enabled(on);
+                }
+            }
             Command::Activate(_) | Command::Toggle(_) | Command::Close(_) => {
                 let id = match command {
                     Command::Activate(id) | Command::Toggle(id) | Command::Close(id) => id,

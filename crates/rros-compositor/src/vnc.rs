@@ -8,7 +8,7 @@ use std::{
     net::{TcpListener, TcpStream},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -48,6 +48,7 @@ pub struct Shared {
     seq: AtomicU64,
     frame: Mutex<Option<Arc<Frame>>>,
     clients: AtomicUsize,
+    enabled: AtomicBool,
     pub input_tx: Sender<VncEvent>,
 }
 
@@ -69,6 +70,16 @@ impl Shared {
     pub fn client_count(&self) -> usize {
         self.clients.load(Ordering::Relaxed)
     }
+
+    /// Whether screen sharing is enabled. When off, new connections are
+    /// dropped and no frames are captured.
+    pub fn enabled(&self) -> bool {
+        self.enabled.load(Ordering::Relaxed)
+    }
+
+    pub fn set_enabled(&self, on: bool) {
+        self.enabled.store(on, Ordering::Relaxed);
+    }
 }
 
 /// Start the VNC listener on `port`. Returns the shared state the compositor
@@ -80,6 +91,7 @@ pub fn start(port: u16) -> std::io::Result<(Arc<Shared>, Channel<VncEvent>)> {
         seq: AtomicU64::new(0),
         frame: Mutex::new(None),
         clients: AtomicUsize::new(0),
+        enabled: AtomicBool::new(true),
         input_tx,
     });
 
@@ -88,6 +100,9 @@ pub fn start(port: u16) -> std::io::Result<(Arc<Shared>, Channel<VncEvent>)> {
         for stream in listener.incoming() {
             match stream {
                 Ok(stream) => {
+                    if !s.enabled() {
+                        continue; // dropped: sharing is disabled
+                    }
                     let s = Arc::clone(&s);
                     s.clients.fetch_add(1, Ordering::Relaxed);
                     thread::spawn(move || {

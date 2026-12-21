@@ -44,11 +44,13 @@ export component Settings inherits Window {
     in-out property <int> accent;
     in-out property <int> wallpaper;
     in-out property <bool> ffwm;
+    in-out property <bool> vnc;
     in property <string> wifi-detail;
     callback accent-changed(int);
     callback wallpaper-changed(int);
     callback ffwm-changed(bool);
     callback dark-changed(bool);
+    callback vnc-changed(bool);
     callback network-clicked;
     callback dismiss;
 
@@ -173,6 +175,11 @@ export component Settings inherits Window {
             label: "Touch mode";
             checked: Theme.touch;
             toggled(v) => { Theme.touch = v; }
+        }
+        Toggle {
+            label: "VNC screen sharing";
+            checked: root.vnc;
+            toggled(v) => { root.vnc = v; root.vnc-changed(v); }
         }
 
         SectionTitle { text: "Network"; }

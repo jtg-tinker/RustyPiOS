@@ -34,13 +34,14 @@ fn settings_file() -> Option<PathBuf> {
     config_dir().map(|dir| dir.join("rros/settings.conf"))
 }
 
-/// (accent, wallpaper, focus_follows_mouse, dark) persisted in ~/.config/rros/settings.conf.
+/// (accent, wallpaper, focus_follows_mouse, dark, vnc) persisted in ~/.config/rros/settings.conf.
 #[derive(Clone, Copy)]
 struct Prefs {
     accent: i32,
     wallpaper: i32,
     ffwm: bool,
     dark: bool,
+    vnc: bool,
 }
 
 fn load_prefs() -> Prefs {
@@ -49,6 +50,7 @@ fn load_prefs() -> Prefs {
         wallpaper: 0,
         ffwm: false,
         dark: true,
+        vnc: true,
     };
     let Some(text) = settings_file().and_then(|p| std::fs::read_to_string(p).ok()) else {
         return prefs;
@@ -62,6 +64,7 @@ fn load_prefs() -> Prefs {
             ("wallpaper", v) => prefs.wallpaper = v.parse().unwrap_or(0),
             ("focus_follows_mouse", "1" | "true") => prefs.ffwm = true,
             ("dark", "0" | "false") => prefs.dark = false,
+            ("vnc", "0" | "false" | "off") => prefs.vnc = false,
             _ => {}
         }
     }
@@ -78,8 +81,12 @@ fn save_prefs(prefs: Prefs) {
     let _ = std::fs::write(
         path,
         format!(
-            "accent={}\nwallpaper={}\nfocus_follows_mouse={}\ndark={}\n",
-            prefs.accent, prefs.wallpaper, prefs.ffwm as u8, prefs.dark as u8
+            "accent={}\nwallpaper={}\nfocus_follows_mouse={}\ndark={}\nvnc={}\n",
+            prefs.accent,
+            prefs.wallpaper,
+            prefs.ffwm as u8,
+            prefs.dark as u8,
+            prefs.vnc as u8
         ),
     );
 }
@@ -194,6 +201,7 @@ fn main() -> Result<(), slint::PlatformError> {
         settings_win.set_accent(p.accent);
         settings_win.set_wallpaper(p.wallpaper);
         settings_win.set_ffwm(p.ffwm);
+        settings_win.set_vnc(p.vnc);
         apply_dark(p.dark);
         panel.set_dark(p.dark);
     }
@@ -327,6 +335,14 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     panel.on_dark_changed(on_dark.clone());
     settings_win.on_dark_changed(on_dark);
+    let save = prefs.clone();
+    let compositor4 = compositor.clone();
+    settings_win.on_vnc_changed(move |on| {
+        compositor4.send(Command::SetVnc(on));
+        let mut p = save.borrow_mut();
+        p.vnc = on;
+        save_prefs(*p);
+    });
     settings_win.on_network_clicked(move || {
         let _ = std::process::Command::new("sh")
             .arg("-c")

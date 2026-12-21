@@ -89,6 +89,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         match crate::vnc::start(port) {
             Ok((shared, rx)) => {
+                shared.set_enabled(data.state.vnc_enabled);
                 data.state.vnc = Some(shared);
                 use smithay::reexports::calloop::channel::Event as ChannelEvent;
                 if event_loop

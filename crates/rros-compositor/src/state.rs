@@ -32,10 +32,20 @@ use smithay::{
 use crate::CalloopData;
 
 /// Persisted user settings shared with rros-shell via ~/.config/rros/settings.conf.
-#[derive(Default)]
 pub struct ShellSettings {
     pub wallpaper: u8,
     pub focus_follows_mouse: bool,
+    pub vnc_enabled: bool,
+}
+
+impl Default for ShellSettings {
+    fn default() -> Self {
+        Self {
+            wallpaper: 0,
+            focus_follows_mouse: false,
+            vnc_enabled: true,
+        }
+    }
 }
 
 impl ShellSettings {
@@ -60,6 +70,7 @@ impl ShellSettings {
                     settings.wallpaper = v.parse().unwrap_or(0);
                 }
                 ("focus_follows_mouse", "1" | "true") => settings.focus_follows_mouse = true,
+                ("vnc", "0" | "false" | "off") => settings.vnc_enabled = false,
                 _ => {}
             }
         }
@@ -86,6 +97,7 @@ pub struct Rros {
     pub last_snapshot: String,
     pub wallpaper_id: u8,
     pub focus_follows_mouse: bool,
+    pub vnc_enabled: bool,
     pub vnc: Option<Arc<crate::vnc::Shared>>,
     pub vnc_button_mask: u8,
 
@@ -159,6 +171,7 @@ impl Rros {
             last_snapshot: rros_ipc::encode_windows(&[]),
             wallpaper_id: settings.wallpaper,
             focus_follows_mouse: settings.focus_follows_mouse,
+            vnc_enabled: settings.vnc_enabled,
             vnc: None,
             vnc_button_mask: 0,
             socket_name,

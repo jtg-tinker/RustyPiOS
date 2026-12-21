@@ -33,6 +33,8 @@ pub enum Command {
     SetWallpaper(u8),
     /// Focus follows mouse toggle.
     SetFocusFollowsMouse(bool),
+    /// VNC screen-sharing on/off (runtime toggle; persisted via settings.conf).
+    SetVnc(bool),
 }
 
 /// Socket path for the compositor serving the given Wayland display name.
@@ -107,6 +109,7 @@ impl Command {
             Command::Close(id) => format!("close {id}\n"),
             Command::SetWallpaper(n) => format!("wallpaper {n}\n"),
             Command::SetFocusFollowsMouse(on) => format!("ffwm {}\n", *on as u8),
+            Command::SetVnc(on) => format!("vnc {}\n", *on as u8),
         }
     }
 
@@ -118,6 +121,7 @@ impl Command {
             "close" => Some(Command::Close(arg.parse().ok()?)),
             "wallpaper" => Some(Command::SetWallpaper(arg.parse().ok()?)),
             "ffwm" => Some(Command::SetFocusFollowsMouse(matches!(arg, "1" | "true"))),
+            "vnc" => Some(Command::SetVnc(matches!(arg, "1" | "true" | "on"))),
             _ => None,
         }
     }

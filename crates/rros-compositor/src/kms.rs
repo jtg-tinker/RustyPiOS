@@ -297,10 +297,12 @@ impl Rros {
                 // frame actually changed, AND this buffer will be queued —
                 // an unqueued spare buffer does not necessarily hold the
                 // displayed image, so capturing it can publish garbage.
+                let vnc_on = self.vnc.as_ref().is_some_and(|v| v.enabled());
                 let vnc_clients = self.vnc.as_ref().map(|v| v.client_count()).unwrap_or(0);
                 let new_client = vnc_clients > kms.vnc_seen_clients;
                 kms.vnc_seen_clients = vnc_clients;
-                let vnc_copy = if vnc_clients > 0
+                let vnc_copy = if vnc_on
+                    && vnc_clients > 0
                     && result.damage.is_some()
                     && (new_client || kms.vnc_last_capture.elapsed() >= VNC_MIN_INTERVAL)
                 {
