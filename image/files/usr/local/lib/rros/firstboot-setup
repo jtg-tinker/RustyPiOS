@@ -15,7 +15,9 @@ if [ -z "$USER_NAME" ]; then
     useradd -m -s /bin/bash \
         -G adm,dialout,cdrom,audio,users,sudo,video,plugdev,input,netdev,render \
         "$USER_NAME"
-    # no default password; user runs 'passwd' on first login
+    # No default password: the account is created locked. The user sets one with
+    # `passwd` on first login (required before sudo will work).
+    echo "rros-firstboot: created fallback user '$USER_NAME' with no password; run 'passwd' to set one"
 fi
 
 mkdir -p "$USER_CONF_D"
