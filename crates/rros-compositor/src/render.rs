@@ -17,6 +17,7 @@ use smithay::{
         Space, Window,
         space::{SpaceRenderElements, space_render_elements},
     },
+    input::pointer::{CursorIcon, CursorImageStatus},
     output::Output,
     utils::{Logical, Point, Rectangle, Transform},
 };
@@ -196,6 +197,8 @@ pub enum CursorKind {
     DiagDown,
     /// ╱ diagonal double arrow (top-right / bottom-left corners)
     DiagUp,
+    /// I-beam (text fields, client-requested)
+    Text,
 }
 
 impl CursorKind {
@@ -205,7 +208,8 @@ impl CursorKind {
 }
 
 /// Hotspot (pointer position within the bitmap) per cursor kind.
-pub const CURSOR_HOTSPOTS: [(i32, i32); 5] = [(0, 0), (11, 11), (11, 11), (11, 11), (11, 11)];
+pub const CURSOR_HOTSPOTS: [(i32, i32); 6] =
+    [(0, 0), (11, 11), (11, 11), (11, 11), (11, 11), (11, 11)];
 
 /// Rasterize a cursor bitmap: white fill, black 1px outline, transparent rest.
 fn cursor_raster(w: i32, h: i32, inside: impl Fn(f64, f64) -> bool) -> MemoryRenderBuffer {
@@ -269,8 +273,21 @@ fn double_arrow_buffer(dx: f64, dy: f64) -> MemoryRenderBuffer {
     })
 }
 
+/// Capital-I text cursor: vertical stem with top/bottom serifs.
+fn ibeam_buffer() -> MemoryRenderBuffer {
+    const S: i32 = 23;
+    let c = S as f64 / 2.0;
+    cursor_raster(S, S, move |x, y| {
+        let px = x - c;
+        let py = y - c;
+        let stem = px.abs() <= 1.5 && py.abs() <= 9.0;
+        let serif = px.abs() <= 5.5 && py.abs() >= 6.5 && py.abs() <= 9.5;
+        stem || serif
+    })
+}
+
 /// All cursor bitmaps, indexed by `CursorKind::index()`.
-pub fn cursor_buffers() -> [MemoryRenderBuffer; 5] {
+pub fn cursor_buffers() -> [MemoryRenderBuffer; 6] {
     let d = std::f64::consts::FRAC_1_SQRT_2;
     [
         cursor_buffer(),
@@ -278,6 +295,7 @@ pub fn cursor_buffers() -> [MemoryRenderBuffer; 5] {
         double_arrow_buffer(0.0, 1.0),
         double_arrow_buffer(d, d),
         double_arrow_buffer(d, -d),
+        ibeam_buffer(),
     ]
 }
 
@@ -286,12 +304,12 @@ pub fn cursor_buffers() -> [MemoryRenderBuffer; 5] {
 pub fn cursor_kind_at(space: &Space<Window>, pos: Point<f64, Logical>) -> CursorKind {
     const EDGE: f64 = 8.0;
     for window in space.elements().rev() {
-        let Some(loc) = space.element_location(window) else {
+        // element_geometry is the window's content rect in space coordinates.
+        let Some(geo) = space.element_geometry(window) else {
             continue;
         };
-        let geo = window.geometry();
-        let x0 = loc.x as f64 + geo.loc.x as f64;
-        let y0 = loc.y as f64 + geo.loc.y as f64;
+        let x0 = geo.loc.x as f64;
+        let y0 = geo.loc.y as f64;
         let x1 = x0 + geo.size.w as f64;
         let y1 = y0 + geo.size.h as f64;
         if pos.x < x0 - EDGE || pos.x > x1 + EDGE || pos.y < y0 - EDGE || pos.y > y1 + EDGE {
@@ -320,4 +338,44 @@ pub fn cursor_kind_at(space: &Space<Window>, pos: Point<f64, Logical>) -> Cursor
         };
     }
     CursorKind::Arrow
+}
+
+/// Map a client-requested cursor shape (cursor-shape-v1 / wlr cursor protocol)
+/// onto the bitmaps we can draw. Unmapped icons fall back to the arrow.
+pub fn cursor_kind_for_icon(icon: CursorIcon) -> CursorKind {
+    use CursorIcon as I;
+    match icon {
+        I::Text | I::VerticalText => CursorKind::Text,
+        I::EResize | I::WResize | I::EwResize | I::ColResize => CursorKind::EastWest,
+        I::NResize | I::SResize | I::NsResize | I::RowResize => CursorKind::NorthSouth,
+        I::NwseResize | I::NwResize | I::SeResize => CursorKind::DiagDown,
+        I::NeswResize | I::NeResize | I::SwResize => CursorKind::DiagUp,
+        _ => CursorKind::Arrow,
+    }
+}
+
+/// Resolve the cursor to draw: a client-requested shape wins while the pointer
+/// is over an app window (so I-beam shows over text fields), then edge-resize
+/// detection, then the plain arrow. `None` hides the cursor entirely.
+pub fn resolve_cursor_kind(
+    space: &Space<Window>,
+    pos: Point<f64, Logical>,
+    status: &CursorImageStatus,
+) -> Option<CursorKind> {
+    let over_app = space
+        .element_under(pos)
+        .is_some_and(|(w, _)| crate::shell::role(w) == crate::shell::Role::App);
+    if over_app {
+        match status {
+            CursorImageStatus::Hidden => return None,
+            // Default means "no preference" — fall through to edge detection.
+            CursorImageStatus::Named(CursorIcon::Default) => {}
+            CursorImageStatus::Named(icon) => {
+                return Some(cursor_kind_for_icon(*icon));
+            }
+            // Client-drawn cursor surfaces aren't supported; use our bitmaps.
+            CursorImageStatus::Surface(_) => {}
+        }
+    }
+    Some(cursor_kind_at(space, pos))
 }

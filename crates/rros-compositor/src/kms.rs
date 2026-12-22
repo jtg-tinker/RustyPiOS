@@ -273,9 +273,15 @@ impl Rros {
         }
 
         let pointer_location = self.seat.get_pointer().unwrap().current_location();
-        let cursor_kind = crate::render::cursor_kind_at(&self.space, pointer_location);
-        let (hot_x, hot_y) = crate::render::CURSOR_HOTSPOTS[cursor_kind.index()];
-        let cursor_pos = pointer_location - Point::from((hot_x as f64, hot_y as f64));
+        let cursor =
+            crate::render::resolve_cursor_kind(&self.space, pointer_location, &self.cursor_status)
+                .map(|kind| {
+                    let (hot_x, hot_y) = crate::render::CURSOR_HOTSPOTS[kind.index()];
+                    (
+                        &self.cursors[kind.index()],
+                        pointer_location - Point::from((hot_x as f64, hot_y as f64)),
+                    )
+                });
         let queued = (|| -> Result<(bool, Option<(u32, u32, Vec<u8>)>), Box<dyn Error>> {
             let (mut dmabuf, age) = kms.surface.next_buffer()?;
             let elements = output_elements(
@@ -284,7 +290,7 @@ impl Rros {
                 &kms.output,
                 &self.wallpaper,
                 self.logo.as_ref().map(|(b, w, h)| (b, *w, *h)),
-                Some((&self.cursors[cursor_kind.index()], cursor_pos)),
+                cursor,
             )?;
             // The damage tracker only decides WHETHER the frame changed; every
             // element is then drawn in full. Scissored rendering left stale
