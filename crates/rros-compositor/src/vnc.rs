@@ -151,8 +151,8 @@ fn handle_client(mut stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<
     }
     header.extend_from_slice(&[0, 8, 16]); // r/g/b shifts
     header.extend_from_slice(&[0, 0, 0]); // padding
-    header.extend_from_slice(&15u32.to_be_bytes());
-    header.extend_from_slice(b"RaspberryRustOS");
+    header.extend_from_slice(&9u32.to_be_bytes());
+    header.extend_from_slice(b"RustyPiOS");
     stream.write_all(&header)?;
 
     // --- main loop ----------------------------------------------------------

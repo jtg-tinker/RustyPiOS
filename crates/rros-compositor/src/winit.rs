@@ -29,7 +29,7 @@ pub fn init_winit(
     let (mut backend, winit) = winit::init_from_attributes_with_gl_attr::<GlesRenderer>(
         Window::default_attributes()
             .with_inner_size(LogicalSize::new(1280.0, 720.0))
-            .with_title("RaspberryRustOS"),
+            .with_title("RustyPiOS"),
         GlAttributes {
             version: (2, 0),
             profile: None,
@@ -48,7 +48,7 @@ pub fn init_winit(
         PhysicalProperties {
             size: (0, 0).into(),
             subpixel: Subpixel::Unknown,
-            make: "RaspberryRustOS".into(),
+            make: "RustyPiOS".into(),
             model: "Nested".into(),
         },
     );
@@ -93,6 +93,7 @@ pub fn init_winit(
                         &state.space,
                         &output,
                         &state.wallpaper,
+                        state.logo.as_ref().map(|(b, w, h)| (b, *w, *h)),
                         None,
                     )
                     .unwrap();

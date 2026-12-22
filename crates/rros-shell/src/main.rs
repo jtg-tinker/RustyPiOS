@@ -2,12 +2,7 @@ mod apps;
 mod ipc;
 mod wifi;
 
-use std::{
-    cell::RefCell,
-    path::PathBuf,
-    rc::Rc,
-    time::Duration,
-};
+use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
 
 use rros_ipc::{Command, WindowState};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -82,11 +77,7 @@ fn save_prefs(prefs: Prefs) {
         path,
         format!(
             "accent={}\nwallpaper={}\nfocus_follows_mouse={}\ndark={}\nvnc={}\n",
-            prefs.accent,
-            prefs.wallpaper,
-            prefs.ffwm as u8,
-            prefs.dark as u8,
-            prefs.vnc as u8
+            prefs.accent, prefs.wallpaper, prefs.ffwm as u8, prefs.dark as u8, prefs.vnc as u8
         ),
     );
 }

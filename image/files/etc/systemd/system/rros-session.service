@@ -1,5 +1,5 @@
 [Unit]
-Description=RaspberryRustOS desktop session
+Description=RustyPiOS desktop session
 After=systemd-user-sessions.service rros-firstboot.service
 Conflicts=getty@tty7.service
 After=getty@tty7.service

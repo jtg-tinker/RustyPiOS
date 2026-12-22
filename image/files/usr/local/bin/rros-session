@@ -1,5 +1,5 @@
 #!/bin/sh
-# RaspberryRustOS desktop session entry point.
+# RustyPiOS desktop session entry point.
 # Runs inside a logind/PAM session on the desktop VT (started by rros-session.service).
 export XDG_SESSION_TYPE=wayland
 export XDG_SESSION_DESKTOP=rros

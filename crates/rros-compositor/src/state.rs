@@ -1,8 +1,4 @@
-use std::{
-    ffi::OsString,
-    path::PathBuf,
-    sync::Arc,
-};
+use std::{ffi::OsString, path::PathBuf, sync::Arc};
 
 use smithay::{
     backend::renderer::element::memory::MemoryRenderBuffer,
@@ -88,6 +84,7 @@ pub struct Rros {
     pub loop_handle: LoopHandle<'static, CalloopData>,
     pub kms: Option<crate::kms::Kms>,
     pub wallpaper: MemoryRenderBuffer,
+    pub logo: Option<(MemoryRenderBuffer, i32, i32)>,
     pub cursors: [MemoryRenderBuffer; 5],
     pub windows_opened: u32,
     pub size_fixups: u8,
@@ -162,6 +159,7 @@ impl Rros {
             loop_handle: event_loop.handle(),
             kms: None,
             wallpaper: crate::render::wallpaper_buffer(settings.wallpaper),
+            logo: crate::render::logo_buffer(),
             cursors: crate::render::cursor_buffers(),
             windows_opened: 0,
             size_fixups: 0,

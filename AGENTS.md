@@ -1,4 +1,4 @@
-# RaspberryRustOS
+# RustyPiOS
 
 Lightweight Raspberry Pi desktop OS: Debian arm64 base, own Wayland compositor (Smithay),
 shell and apps in Rust with Slint. First target is the Pi 3B (1 GB RAM); one arm64 image
@@ -41,7 +41,7 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - In the compositor: Ctrl+Alt+Backspace quits, Ctrl+Alt+Fn switches VT.
 
 ## Test Pi
-- Pi 3B Rev 1.2, **running the RaspberryRustOS image** (boots straight to our
+- Pi 3B Rev 1.2, **running the RustyPiOS image** (boots straight to our
   desktop on tty7). Reachable over SSH — host/user/key are whatever you configure for
   `tools/deploy.sh` (`RROS_PI`, `RROS_SSH_KEY`), passwordless sudo, ssh enabled.
 - Iterate on it: `tools/build.sh && tools/deploy.sh` → binaries land in /usr/local/bin and
@@ -96,7 +96,7 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - `tools/build-image.sh` downloads+verifies `2026-12-09-raspios-trixie-arm64-lite.img.xz` (cached in
   `dist/cache`), then runs `image/inner-build.sh` in a privileged container: grows the image to 5 GB, loop-mounts
   it (offset mounts — no partscan needed), chroot-installs `image/packages.txt`, copies `image/files/` in, and
-  writes `dist/raspberryrustos-<date>-arm64.img.xz` (~1.1 GB). `SKIP_BUILD=1` skips the rust rebuild.
+  writes `dist/rustypios-<date>-arm64.img.xz` (~1.1 GB). `SKIP_BUILD=1` skips the rust rebuild.
 - The base image keeps its stock first-boot machinery: `rpi-resize` expands rootfs to fill the SD card,
   `rpi-swap` provides zram swap, cloud-init applies Raspberry Pi Imager customization (user/wifi/hostname/ssh),
   and `userconfig.service` shows the create-user wizard on tty8 when no user was configured. Imager customization

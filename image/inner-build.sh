@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs INSIDE a privileged debian:trixie container (see tools/build-image.sh).
-# Customizes the Raspberry Pi OS Lite base image into a RaspberryRustOS image:
+# Customizes the Raspberry Pi OS Lite base image into a RustyPiOS image:
 # grows it, loop-mounts root+ boot, chroot-installs packages, installs the rros
 # binaries + session/autologin units, then compresses the result to /dist.
 set -euo pipefail
@@ -103,6 +103,6 @@ umount "$MNT/dev/pts" "$MNT/dev" "$MNT/proc" "$MNT/sys" "$MNT"
 losetup -d "$ROOT_LOOP" "$BOOT_LOOP"
 trap - EXIT
 
-OUT="$DIST/raspberryrustos-$(date +%Y%m%d)-arm64.img.xz"
+OUT="$DIST/rustypios-$(date +%Y%m%d)-arm64.img.xz"
 xz -T0 -3 -c "$WORK" > "$OUT"
 ls -lh "$OUT"

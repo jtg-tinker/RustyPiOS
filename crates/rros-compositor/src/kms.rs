@@ -14,11 +14,10 @@ use smithay::{
         egl::{EGLContext, EGLDisplay},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
-            Bind, ImportDma,
+            Bind, Frame, ImportDma, Renderer,
             damage::OutputDamageTracker,
             element::{Element, RenderElement},
             gles::{GlesRenderer, ffi},
-            Frame, Renderer,
         },
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
         udev::{all_gpus, primary_gpu},
@@ -284,6 +283,7 @@ impl Rros {
                 &self.space,
                 &kms.output,
                 &self.wallpaper,
+                self.logo.as_ref().map(|(b, w, h)| (b, *w, *h)),
                 Some((&self.cursors[cursor_kind.index()], cursor_pos)),
             )?;
             // The damage tracker only decides WHETHER the frame changed; every

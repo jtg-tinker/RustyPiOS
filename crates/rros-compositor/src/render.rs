@@ -30,12 +30,13 @@ render_elements! {
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
 }
 
-/// Elements for one output, front to back: cursor, windows, wallpaper.
+/// Elements for one output, front to back: cursor, windows, logo, wallpaper.
 pub fn output_elements(
     renderer: &mut GlesRenderer,
     space: &Space<Window>,
     output: &Output,
     wallpaper: &MemoryRenderBuffer,
+    logo: Option<(&MemoryRenderBuffer, i32, i32)>,
     cursor: Option<(&MemoryRenderBuffer, Point<f64, Logical>)>,
 ) -> Result<Vec<OutputElement>, Box<dyn Error>> {
     let mut elements = Vec::new();
@@ -58,6 +59,29 @@ pub fn output_elements(
             .map(OutputElement::Space),
     );
     if let Some(geometry) = space.output_geometry(output) {
+        if let Some((logo, lw, lh)) = logo {
+            const LOGO_SCALE: f64 = 0.6;
+            const LOGO_LIFT: i32 = 60;
+            let (dw, dh) = (
+                (lw as f64 * LOGO_SCALE) as i32,
+                (lh as f64 * LOGO_SCALE) as i32,
+            );
+            let loc = (
+                (geometry.size.w - dw) as f64 / 2.0,
+                (geometry.size.h - dh) as f64 / 2.0 - LOGO_LIFT as f64,
+            );
+            elements.push(OutputElement::Memory(
+                MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    loc,
+                    logo,
+                    None,
+                    Some(Rectangle::from_size((lw as f64, lh as f64).into())),
+                    Some((dw, dh).into()),
+                    Kind::Unspecified,
+                )?,
+            ));
+        }
         elements.push(OutputElement::Memory(
             MemoryRenderBufferRenderElement::from_buffer(
                 renderer,
@@ -73,12 +97,41 @@ pub fn output_elements(
     Ok(elements)
 }
 
+const LOGO_PNG: &[u8] = include_bytes!("../assets/rustypios-logo.png");
+
+/// Desktop logo decoded from the embedded PNG; drawn centered on the wallpaper.
+/// Returns the buffer and its pixel size (MemoryRenderBuffer doesn't expose it).
+pub fn logo_buffer() -> Option<(MemoryRenderBuffer, i32, i32)> {
+    let decoder = png::Decoder::new(std::io::Cursor::new(LOGO_PNG));
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    if info.color_type != png::ColorType::Rgba {
+        return None;
+    }
+    let rgba = &buf[..info.buffer_size()];
+    let mut pixels = Vec::with_capacity(rgba.len());
+    for px in rgba.chunks_exact(4) {
+        // PNG is R,G,B,A; Argb8888 fourcc wants B,G,R,A in memory.
+        pixels.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+    }
+    let buffer = MemoryRenderBuffer::from_slice(
+        &pixels,
+        Fourcc::Argb8888,
+        (info.width as i32, info.height as i32),
+        1,
+        Transform::Normal,
+        None,
+    );
+    Some((buffer, info.width as i32, info.height as i32))
+}
+
 /// Wallpaper gradient presets (top → bottom RGB), selectable via IPC.
 pub const WALLPAPER_PRESETS: [([f32; 3], [f32; 3]); 4] = [
-    ([29.0, 18.0, 58.0], [138.0, 43.0, 85.0]),   // dusk purple
-    ([14.0, 26.0, 51.0], [31.0, 111.0, 139.0]),  // ocean
-    ([36.0, 20.0, 16.0], [138.0, 75.0, 31.0]),   // ember
-    ([16.0, 36.0, 28.0], [46.0, 107.0, 79.0]),   // forest
+    ([29.0, 18.0, 58.0], [138.0, 43.0, 85.0]),  // dusk purple
+    ([14.0, 26.0, 51.0], [31.0, 111.0, 139.0]), // ocean
+    ([36.0, 20.0, 16.0], [138.0, 75.0, 31.0]),  // ember
+    ([16.0, 36.0, 28.0], [46.0, 107.0, 79.0]),  // forest
 ];
 
 /// A vertical gradient stored as a 1 pixel wide strip and stretched over the output.
@@ -168,12 +221,10 @@ fn cursor_raster(w: i32, h: i32, inside: impl Fn(f64, f64) -> bool) -> MemoryRen
             let i = (y * w + x) as usize;
             let fill = on[i];
             let edge = !fill
-                && [(-1, 0), (1, 0), (0, -1), (0, 1)]
-                    .iter()
-                    .any(|(dx, dy)| {
-                        let (nx, ny) = (x + dx, y + dy);
-                        nx >= 0 && ny >= 0 && nx < w && ny < h && on[(ny * w + nx) as usize]
-                    });
+                && [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().any(|(dx, dy)| {
+                    let (nx, ny) = (x + dx, y + dy);
+                    nx >= 0 && ny >= 0 && nx < w && ny < h && on[(ny * w + nx) as usize]
+                });
             pixels.extend_from_slice(match (fill, edge) {
                 (true, _) => &[0xff, 0xff, 0xff, 0xff],
                 (_, true) => &[0x00, 0x00, 0x00, 0xff],

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy ./dist binaries to a Pi running the RaspberryRustOS image and restart
+# Deploy ./dist binaries to a Pi running the RustyPiOS image and restart
 # the desktop session so the new binaries take effect.
 # Usage: tools/deploy.sh <user@pi-host> [--no-restart]
 #   or set RROS_PI=user@pi-host to make it the default.

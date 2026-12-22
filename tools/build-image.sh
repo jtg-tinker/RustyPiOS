@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Build a flashable RaspberryRustOS SD-card image for arm64.
+# Build a flashable RustyPiOS SD-card image for arm64.
 # Downloads/verifies the Raspberry Pi OS Lite base, then customizes it inside a
-# privileged container (loop-mount + chroot). Output: dist/raspberryrustos-*.img.xz
+# privileged container (loop-mount + chroot). Output: dist/rustypios-*.img.xz
 #
 # Requires: Docker (via Colima), dist/rros-compositor and dist/rros-shell
 # (run tools/build.sh first; this script does it for you unless SKIP_BUILD=1).

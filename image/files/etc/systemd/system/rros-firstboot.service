@@ -1,5 +1,5 @@
 [Unit]
-Description=Configure RaspberryRustOS autologin user
+Description=Configure RustyPiOS autologin user
 # NOTE: do not order after cloud-final.service — it runs After=multi-user.target,
 # which creates an ordering cycle with our WantedBy=multi-user.target and gets
 # this unit's start job deleted. cloud-config ordering is inherited via

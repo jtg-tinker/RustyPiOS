@@ -71,8 +71,7 @@ fn rrect(x: f64, y: f64, x0: f64, y0: f64, x1: f64, y1: f64, r: f64) -> bool {
 pub fn mouse_icon() -> SharedPixelBuffer<Rgba8Pixel> {
     const S: u32 = 24;
     icon(S, |x, y| {
-        rrect(x, y, 8.0, 3.0, 16.0, 21.0, 3.5)
-            && !rrect(x, y, 11.0, 7.5, 13.0, 11.5, 0.8)
+        rrect(x, y, 8.0, 3.0, 16.0, 21.0, 3.5) && !rrect(x, y, 11.0, 7.5, 13.0, 11.5, 0.8)
     })
 }
 
@@ -91,8 +90,7 @@ pub fn touch_icon() -> SharedPixelBuffer<Rgba8Pixel> {
         if y <= cy + 1.0 {
             return false;
         }
-        ((6.5..=8.0).contains(&dist) || (9.5..=11.0).contains(&dist))
-            && dx.abs() < dist * 0.85
+        ((6.5..=8.0).contains(&dist) || (9.5..=11.0).contains(&dist)) && dx.abs() < dist * 0.85
     })
 }
 
@@ -133,12 +131,18 @@ fn query() -> WifiStatus {
     // Active connection names look like "SSID:802-11-wireless:wlan0".
     if let Some(out) = sh(
         "nmcli",
-        &["-t", "-f", "NAME,TYPE,DEVICE", "connection", "show", "--active"],
+        &[
+            "-t",
+            "-f",
+            "NAME,TYPE,DEVICE",
+            "connection",
+            "show",
+            "--active",
+        ],
     ) {
         for line in out.lines() {
             let mut parts = line.split(':');
-            let (Some(name), Some(kind), Some(device)) =
-                (parts.next(), parts.next(), parts.next())
+            let (Some(name), Some(kind), Some(device)) = (parts.next(), parts.next(), parts.next())
             else {
                 continue;
             };

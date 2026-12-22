@@ -6,6 +6,7 @@ rust-version.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bitflags = "2.13.2"
+png = "0.18"
 rros-ipc.workspace = true
 smithay.workspace = true
 tracing = "0.1.45"

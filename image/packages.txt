@@ -1,4 +1,4 @@
-# Debian/Raspberry Pi OS packages installed into the RaspberryRustOS image, one per line.
+# Debian/Raspberry Pi OS packages installed into the RustyPiOS image, one per line.
 # Installed by image/inner-build.sh with --no-install-recommends.
 
 # Web browser. Raspberry Pi's Chromium build, tuned for Pi hardware.
