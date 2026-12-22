@@ -3,3 +3,6 @@
 *.img
 *.img.xz
 .DS_Store
+
+# Private notes (never commit)
+PRIVATE-NOTES.md
