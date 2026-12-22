@@ -87,6 +87,7 @@ pub struct Rros {
     pub logo: Option<(MemoryRenderBuffer, i32, i32)>,
     pub cursors: [MemoryRenderBuffer; 6],
     pub cursor_status: smithay::input::pointer::CursorImageStatus,
+    pub cursor_shape_state: smithay::wayland::cursor_shape::CursorShapeManagerState,
     pub windows_opened: u32,
     pub size_fixups: u8,
     pub next_window_id: u64,
@@ -147,6 +148,8 @@ impl Rros {
         let space = Space::default();
 
         let socket_name = Self::init_wayland_listener(display, event_loop);
+        let cursor_shape_state =
+            smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Rros>(&dh);
 
         // Get the loop signal, used to stop the event loop
         let loop_signal = event_loop.get_signal();
@@ -163,6 +166,7 @@ impl Rros {
             logo: crate::render::logo_buffer(),
             cursors: crate::render::cursor_buffers(),
             cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
+            cursor_shape_state,
             windows_opened: 0,
             size_fixups: 0,
             next_window_id: 1,

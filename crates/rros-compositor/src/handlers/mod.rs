@@ -16,7 +16,8 @@ use smithay::wayland::selection::data_device::{
     ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
     set_data_device_focus,
 };
-use smithay::{delegate_data_device, delegate_output, delegate_seat};
+use smithay::wayland::tablet_manager::TabletSeatHandler;
+use smithay::{delegate_cursor_shape, delegate_data_device, delegate_output, delegate_seat};
 
 impl SeatHandler for Rros {
     type KeyboardFocus = WlSurface;
@@ -42,7 +43,10 @@ impl SeatHandler for Rros {
     }
 }
 
+impl TabletSeatHandler for Rros {}
+
 delegate_seat!(Rros);
+delegate_cursor_shape!(Rros);
 
 //
 // Wl Data Device
