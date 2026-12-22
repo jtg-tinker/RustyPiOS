@@ -20,9 +20,9 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
 - `tools/` - build container, build and deploy scripts (`build-image.sh` produces the flashable image)
 
 ## Dev environment
-- Rust via rustup.
-- Docker via Colima, Lima, or Docker Desktop.
-
+- Desktop (e.g. macOS) is fine for UI iteration: `cargo build`, `cargo run -p rros-shell`.
+- The Linux/arm64 build runs in the `rros-build` Docker image (`tools/Dockerfile`);
+  any Docker provider works (Docker Desktop, Colima, Lima, ...).
 
 ## Commands
 - Native check (UI iteration on a desktop): `cargo build`, `cargo run -p rros-shell`
