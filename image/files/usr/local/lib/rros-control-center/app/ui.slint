@@ -1,0 +1,653 @@
+import { Button, Switch, LineEdit, ComboBox, ListView, ScrollView, Spinner, Palette } from "std-widgets.slint";
+
+export struct PanelData { title: string, icon: image }
+export struct ConnData { name: string, kind: string, device: string }
+export struct BtDeviceData { mac: string, name: string, connected: bool, paired: bool }
+export struct AboutRowData { label: string, value: string }
+
+component Card inherits Rectangle {
+    border-radius: 10px;
+    background: Palette.background;
+    border-width: 1px;
+    border-color: Palette.border;
+}
+
+component RowLabel inherits Text {
+    font-size: 14px;
+    color: Palette.foreground;
+    vertical-alignment: center;
+}
+
+component DimText inherits Text {
+    font-size: 12px;
+    color: Palette.foreground.transparentize(0.4);
+    vertical-alignment: center;
+}
+
+component SettingRow inherits Rectangle {
+    in property <string> label;
+    in property <string> description: "";
+    height: 46px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            RowLabel { text: root.label; }
+            if root.description != "": DimText { text: root.description; }
+        }
+        Rectangle {}
+        @children
+    }
+}
+
+component Divider inherits Rectangle {
+    height: 1px;
+    background: Palette.border;
+}
+
+export component SettingsWindow inherits Window {
+    title: "Settings";
+    preferred-width: 780px;
+    preferred-height: 560px;
+    min-width: 640px;
+    min-height: 480px;
+    background: Palette.alternate-background;
+
+    // ---- appearance state ----
+    in property <bool> dark-mode: true;
+    in property <int> accent: 3;
+    in property <int> wallpaper: 1;
+    in property <bool> focus-follows-mouse: false;
+    in-out property <int> wallpaper-count: 5;
+
+    // ---- sharing ----
+    in property <bool> vnc-enabled: false;
+    in property <string> vnc-address: "";
+
+    // ---- network ----
+    in property <string> net-status: "";
+    in property <string> net-ip: "";
+    in property <bool> net-wifi: false;
+    in property <[ConnData]> conns: [];
+
+    // ---- bluetooth ----
+    in property <bool> bt-powered: false;
+    in property <bool> bt-scanning: false;
+    in property <[BtDeviceData]> bt-devices: [];
+
+    // ---- date & time ----
+    in property <string> clock: "";
+    in property <string> tz-current: "";
+    in property <bool> ntp-enabled: false;
+    in property <[string]> timezones: [];
+
+    // ---- system ----
+    in property <[AboutRowData]> about-rows: [];
+    in property <string> hostname-current: "";
+    in-out property <string> pending-power: "";
+
+    in property <string> notice: "";
+    in property <[PanelData]> panels: [];
+    in-out property <int> current-page: 0;
+
+    // ---- callbacks (wired to python) ----
+    callback set-accent(int);
+    callback set-wallpaper(int);
+    callback set-dark(bool);
+    callback set-focus-follows-mouse(bool);
+    callback set-vnc(bool);
+    callback refresh-network();
+    callback set-wifi(bool);
+    callback open-nmtui();
+    callback refresh-bluetooth();
+    callback set-bt-power(bool);
+    callback bt-connect(string);
+    callback bt-disconnect(string);
+    callback bt-forget(string);
+    callback bt-scan();
+    callback set-timezone(string);
+    callback set-ntp(bool);
+    callback filter-timezones(string);
+    callback set-hostname(string);
+    callback request-power(string);
+    callback confirm-power();
+    callback tick();
+    callback reload();
+
+    property <[color]> accents: [
+        #8a8a93, #3584e4, #2190a4, #3a944a, #c88800,
+        #ed5b00, #e62d42, #d56199, #9141ac, #6f8396
+    ];
+    property <[string]> accent-names: [
+        "Default", "Blue", "Teal", "Green", "Yellow",
+        "Orange", "Red", "Pink", "Purple", "Slate"
+    ];
+    property <color> accent-brush: accents[Math.clamp(root.accent, 0, 9)];
+
+    changed dark-mode => {
+        Palette.color-scheme = root.dark-mode ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    Timer {
+        interval: 1s;
+        running: true;
+        triggered => { root.tick(); }
+    }
+    Timer {
+        interval: 3s;
+        running: true;
+        triggered => { root.reload(); }
+    }
+
+    HorizontalLayout {
+        // ---------- sidebar ----------
+        Rectangle {
+            width: 210px;
+            background: Palette.background;
+            border-width: 0px;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 4px;
+                Text {
+                    text: "Settings";
+                    font-size: 20px;
+                    font-weight: 700;
+                    color: Palette.foreground;
+                    horizontal-alignment: left;
+                    height: 40px;
+                    vertical-alignment: center;
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for p[i] in root.panels: Rectangle {
+                        height: 40px;
+                        border-radius: 8px;
+                        background: i == root.current-page ? root.accent-brush.with-alpha(0.25) :
+                            (nav-touch.has-hover ? Palette.foreground.with-alpha(0.06) : transparent);
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 10px;
+                            Image {
+                                source: p.icon;
+                                width: 18px;
+                                height: 18px;
+                                colorize: i == root.current-page ? root.accent-brush : Palette.foreground;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: p.title;
+                                font-size: 14px;
+                                color: i == root.current-page ? root.accent-brush : Palette.foreground;
+                                vertical-alignment: center;
+                            }
+                        }
+                        nav-touch := TouchArea {
+                            clicked => { root.current-page = i; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------- content ----------
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            if root.notice != "": Rectangle {
+                height: 34px;
+                border-radius: 8px;
+                background: root.accent-brush.with-alpha(0.2);
+                Text {
+                    text: root.notice;
+                    color: Palette.foreground;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+            }
+
+            // ======== PAGE 0: APPEARANCE ========
+            if root.current-page == 0: ScrollView {
+                VerticalLayout {
+                    spacing: 14px;
+                    alignment: start;
+                    Text { text: "Appearance"; font-size: 22px; font-weight: 700; color: Palette.foreground; }
+
+                    Card {
+                        height: 120px;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 12px;
+                            RowLabel { text: "Style"; }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                for s[i] in ["Light", "Dark"]: Rectangle {
+                                    width: 90px;
+                                    height: 40px;
+                                    border-radius: 8px;
+                                    border-width: 2px;
+                                    border-color: (root.dark-mode ? 1 : 0) == i ? root.accent-brush : Palette.border;
+                                    background: i == 0 ? #f5f5f5 : #1e1e24;
+                                    Text {
+                                        text: s;
+                                        color: i == 0 ? #222 : #eee;
+                                        font-size: 13px;
+                                    }
+                                    TouchArea {
+                                        clicked => { root.set-dark(i == 1); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Card {
+                        height: 120px;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 12px;
+                            RowLabel { text: "Accent color"; }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                for c[i] in root.accents: Rectangle {
+                                    width: 32px;
+                                    height: 32px;
+                                    border-radius: 16px;
+                                    background: c;
+                                    border-width: root.accent == i ? 3px : 0px;
+                                    border-color: Palette.foreground;
+                                    Text {
+                                        visible: i == 0;
+                                        text: "A";
+                                        color: #fff;
+                                        font-size: 14px;
+                                    }
+                                    TouchArea {
+                                        clicked => { root.set-accent(i); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Card {
+                        height: 78px;
+                        SettingRow {
+                            label: "Wallpaper";
+                            description: "Built-in desktop backgrounds";
+                            ComboBox {
+                                width: 160px;
+                                model: ["Wallpaper 1", "Wallpaper 2", "Wallpaper 3", "Wallpaper 4", "Wallpaper 5"];
+                                current-index: Math.clamp(root.wallpaper - 1, 0, 4);
+                                selected(v) => {
+                                    root.set-wallpaper(self.current-index + 1);
+                                }
+                            }
+                        }
+                    }
+
+                    Card {
+                        height: 94px;
+                        VerticalLayout {
+                            SettingRow {
+                                label: "Focus follows mouse";
+                                description: "Activate a window by hovering it";
+                                Switch {
+                                    checked: root.focus-follows-mouse;
+                                    toggled => { root.set-focus-follows-mouse(self.checked); }
+                                }
+                            }
+                            Divider {}
+                        }
+                    }
+
+                    DimText {
+                        text: "Appearance changes apply when you next log in.";
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            // ======== PAGE 1: NETWORK ========
+            if root.current-page == 1: ScrollView {
+                VerticalLayout {
+                    spacing: 14px;
+                    alignment: start;
+                    Text { text: "Network"; font-size: 22px; font-weight: 700; color: Palette.foreground; }
+
+                    Card {
+                        height: 140px;
+                        VerticalLayout {
+                            SettingRow {
+                                label: "Status";
+                                DimText { text: root.net-status; }
+                            }
+                            Divider {}
+                            SettingRow {
+                                label: "IP address";
+                                DimText { text: root.net-ip; }
+                            }
+                            Divider {}
+                            SettingRow {
+                                label: "Wi-Fi";
+                                Switch {
+                                    checked: root.net-wifi;
+                                    toggled => { root.set-wifi(self.checked); }
+                                }
+                            }
+                        }
+                    }
+
+                    Card {
+                        VerticalLayout {
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            Rectangle {
+                                height: 34px;
+                                RowLabel {
+                                    text: "Active connections";
+                                    x: 16px;
+                                    width: parent.width - 16px;
+                                }
+                            }
+                            for c in root.conns: SettingRow {
+                                label: c.name;
+                                description: c.kind + " on " + c.device;
+                            }
+                            if root.conns.length == 0: SettingRow {
+                                label: "No active connections";
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Button {
+                            text: "Refresh";
+                            clicked => { root.refresh-network(); }
+                        }
+                        Button {
+                            text: "Advanced settings (nmtui)";
+                            clicked => { root.open-nmtui(); }
+                        }
+                    }
+                }
+            }
+
+            // ======== PAGE 2: BLUETOOTH ========
+            if root.current-page == 2: ScrollView {
+                VerticalLayout {
+                    spacing: 14px;
+                    alignment: start;
+                    Text { text: "Bluetooth"; font-size: 22px; font-weight: 700; color: Palette.foreground; }
+
+                    Card {
+                        height: 62px;
+                        SettingRow {
+                            label: "Bluetooth";
+                            description: root.bt-powered ? "Discoverable" : "Off";
+                            Switch {
+                                checked: root.bt-powered;
+                                toggled => { root.set-bt-power(self.checked); }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Button {
+                            text: root.bt-scanning ? "Scanning…" : "Scan for devices";
+                            enabled: root.bt-powered && !root.bt-scanning;
+                            clicked => { root.bt-scan(); }
+                        }
+                        Button {
+                            text: "Refresh";
+                            clicked => { root.refresh-bluetooth(); }
+                        }
+                    }
+
+                    Card {
+                        VerticalLayout {
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            for d in root.bt-devices: Rectangle {
+                                height: 52px;
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        RowLabel { text: d.name; }
+                                        DimText { text: d.mac + (d.paired ? "  •  paired" : ""); }
+                                    }
+                                    Rectangle {}
+                                    if d.connected: DimText { text: "Connected"; }
+                                    if !d.connected && d.paired: Button {
+                                        text: "Connect";
+                                        height: 30px;
+                                        clicked => { root.bt-connect(d.mac); }
+                                    }
+                                    if d.connected: Button {
+                                        text: "Disconnect";
+                                        height: 30px;
+                                        clicked => { root.bt-disconnect(d.mac); }
+                                    }
+                                    if !d.paired: Button {
+                                        text: "Pair";
+                                        height: 30px;
+                                        clicked => { root.bt-connect(d.mac); }
+                                    }
+                                    if d.paired: Button {
+                                        text: "Forget";
+                                        height: 30px;
+                                        clicked => { root.bt-forget(d.mac); }
+                                    }
+                                }
+                            }
+                            if root.bt-devices.length == 0: SettingRow {
+                                label: root.bt-powered ? "No devices" : "Turn Bluetooth on to see devices";
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ======== PAGE 3: SHARING ========
+            if root.current-page == 3: ScrollView {
+                VerticalLayout {
+                    spacing: 14px;
+                    alignment: start;
+                    Text { text: "Sharing"; font-size: 22px; font-weight: 700; color: Palette.foreground; }
+
+                    Card {
+                        height: 118px;
+                        VerticalLayout {
+                            SettingRow {
+                                label: "VNC screen sharing";
+                                description: "Allow remote viewing and control of this desktop";
+                                Switch {
+                                    checked: root.vnc-enabled;
+                                    toggled => { root.set-vnc(self.checked); }
+                                }
+                            }
+                            Divider {}
+                            SettingRow {
+                                label: "Address";
+                                DimText { text: root.vnc-enabled ? root.vnc-address : "Sharing is off"; }
+                            }
+                        }
+                    }
+
+                    Card {
+                        height: 64px;
+                        SettingRow {
+                            label: "Note";
+                            DimText {
+                                text: "Changes apply when you next log in.";
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ======== PAGE 4: DATE & TIME ========
+            if root.current-page == 4: ScrollView {
+                VerticalLayout {
+                    spacing: 14px;
+                    alignment: start;
+                    Text { text: "Date & Time"; font-size: 22px; font-weight: 700; color: Palette.foreground; }
+
+                    Card {
+                        height: 140px;
+                        VerticalLayout {
+                            SettingRow {
+                                label: "Time";
+                                DimText { text: root.clock; }
+                            }
+                            Divider {}
+                            SettingRow {
+                                label: "Time zone";
+                                DimText { text: root.tz-current; }
+                            }
+                            Divider {}
+                            SettingRow {
+                                label: "Network time (NTP)";
+                                Switch {
+                                    checked: root.ntp-enabled;
+                                    toggled => { root.set-ntp(self.checked); }
+                                }
+                            }
+                        }
+                    }
+
+                    Card {
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+                            RowLabel { text: "Change time zone"; }
+                            LineEdit {
+                                placeholder-text: "Search time zones…";
+                                edited(v) => { root.filter-timezones(v); }
+                            }
+                            ListView {
+                                height: 220px;
+                                for tz in root.timezones: Rectangle {
+                                    height: 30px;
+                                    background: tz-touch.has-hover ? Palette.foreground.with-alpha(0.06) : transparent;
+                                    border-radius: 6px;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: tz;
+                                            color: tz == root.tz-current ? root.accent-brush : Palette.foreground;
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle {}
+                                        if tz == root.tz-current: Text {
+                                            text: "✓";
+                                            color: root.accent-brush;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle { width: 8px; }
+                                    }
+                                    tz-touch := TouchArea {
+                                        clicked => { root.set-timezone(tz); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ======== PAGE 5: SYSTEM ========
+            if root.current-page == 5: ScrollView {
+                VerticalLayout {
+                    spacing: 14px;
+                    alignment: start;
+                    Text { text: "System"; font-size: 22px; font-weight: 700; color: Palette.foreground; }
+
+                    Card {
+                        VerticalLayout {
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            for r in root.about-rows: SettingRow {
+                                label: r.label;
+                                DimText { text: r.value; }
+                            }
+                        }
+                    }
+
+                    Card {
+                        height: 96px;
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 8px;
+                            RowLabel { text: "Hostname"; }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                host-edit := LineEdit {
+                                    text: root.hostname-current;
+                                    placeholder-text: "hostname";
+                                    horizontal-stretch: 1;
+                                }
+                                Button {
+                                    text: "Apply";
+                                    clicked => { root.set-hostname(host-edit.text); }
+                                }
+                            }
+                        }
+                    }
+
+                    Card {
+                        height: 74px;
+                        VerticalLayout {
+                            padding: 14px;
+                            RowLabel { text: "Power"; height: 22px; }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Button { text: "Shut Down"; clicked => { root.request-power("shutdown"); } }
+                                Button { text: "Restart"; clicked => { root.request-power("reboot"); } }
+                                Button { text: "Suspend"; clicked => { root.request-power("suspend"); } }
+                                Button { text: "Log Out"; clicked => { root.request-power("logout"); } }
+                            }
+                        }
+                    }
+
+                    if root.pending-power != "": Card {
+                        height: 64px;
+                        background: #e62d42.with-alpha(0.15);
+                        border-color: #e62d42;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 10px;
+                            Text {
+                                text: "Confirm " + root.pending-power + "?";
+                                color: Palette.foreground;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {}
+                            Button {
+                                text: "Cancel";
+                                clicked => { root.pending-power = ""; }
+                            }
+                            Button {
+                                text: "Confirm";
+                                clicked => { root.confirm-power(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -75,6 +75,14 @@ install -m 755 "$DIST/rros-compositor" "$DIST/rros-shell" "$MNT/usr/local/bin/"
 cp -a "$SRC/image/files/." "$MNT/"
 chmod 755 "$MNT/usr/local/bin/rros-session" "$MNT/usr/local/lib/rros/firstboot-setup"
 
+# Control-center venv: Debian doesn't package the Slint Python bindings, so
+# the app's only third-party dep (the slint wheel) is installed into a venv
+# here at image build time. Matches the layout the app expects on the Pi.
+chroot "$MNT" /usr/bin/python3 -m venv /usr/local/lib/rros-control-center/venv
+chroot "$MNT" /usr/local/lib/rros-control-center/venv/bin/pip install \
+    --no-cache-dir --quiet slint
+chmod 755 "$MNT/usr/local/bin/rros-control-center"
+
 mkdir -p "$MNT/etc/systemd/system/multi-user.target.wants"
 for u in rros-firstboot rros-session; do
     ln -sf "/etc/systemd/system/$u.service" \

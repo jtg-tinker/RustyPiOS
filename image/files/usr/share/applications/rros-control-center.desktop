@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+GenericName=Control Panel
+Comment=Configure the rros desktop
+Exec=/usr/local/bin/rros-control-center
+Icon=/usr/local/lib/rros-control-center/icon.svg
+Categories=Settings;
+Keywords=settings;preferences;control;panel;
+Terminal=false

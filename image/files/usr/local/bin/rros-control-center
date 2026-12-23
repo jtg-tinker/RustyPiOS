@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/local/lib/rros-control-center/venv/bin/python /usr/local/lib/rros-control-center/app/main.py "$@"
