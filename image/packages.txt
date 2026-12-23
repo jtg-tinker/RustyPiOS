@@ -39,3 +39,11 @@ python3-venv
 python3-tk
 sqlite3
 htop
+
+# Audio: PulseAudio sound server + CLI tools (pactl) + ALSA utils.
+# /etc/asound.conf routes ALSA clients through Pulse; rros-session starts
+# the daemon per login. HDMI + headphone sinks come from snd_bcm2835
+# (dtparam=audio=on, ensured in inner-build.sh).
+pulseaudio
+pulseaudio-utils
+alsa-utils

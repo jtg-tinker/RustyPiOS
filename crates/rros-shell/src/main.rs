@@ -1,5 +1,6 @@
 mod apps;
 mod ipc;
+mod volume;
 mod wifi;
 
 use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
@@ -228,20 +229,63 @@ fn main() -> Result<(), slint::PlatformError> {
         move |id| compositor.send(Command::Toggle(id as u64))
     });
 
-    // --- WiFi tray + popup -------------------------------------------------
+    // --- WiFi + volume tray, shared popup -------------------------------
     wifi::start(&panel, &popup, &settings_win);
+    volume::start(&panel, &popup);
 
-    let weak_panel = panel.as_weak();
-    let weak_popup = popup.as_weak();
-    panel.on_wifi_clicked(move || {
-        let (panel, popup) = (weak_panel.unwrap(), weak_popup.unwrap());
-        let open = !panel.get_wifi_open();
-        panel.set_wifi_open(open);
-        if open {
-            let _ = popup.show();
-        } else {
-            let _ = popup.hide();
+    let open_popup = {
+        let (weak_panel, weak_popup) = (panel.as_weak(), popup.as_weak());
+        Rc::new(move |mode: i32| {
+            let (panel, popup) = (weak_panel.unwrap(), weak_popup.unwrap());
+            let was_open = panel.get_wifi_open() || panel.get_volume_open();
+            let same_mode = popup.get_mode() == mode;
+            let open = !(was_open && same_mode);
+            panel.set_wifi_open(open && mode == 0);
+            panel.set_volume_open(open && mode == 1);
+            popup.set_mode(mode);
+            if open {
+                let _ = popup.show();
+            } else {
+                let _ = popup.hide();
+            }
+        })
+    };
+    panel.on_wifi_clicked({
+        let open_popup = open_popup.clone();
+        move || open_popup(0)
+    });
+    panel.on_volume_clicked({
+        let open_popup = open_popup.clone();
+        move || open_popup(1)
+    });
+
+    // Volume popup actions → pactl.
+    let last_volume_apply = Rc::new(std::cell::Cell::new(
+        std::time::Instant::now() - Duration::from_secs(1),
+    ));
+    popup.on_volume_changed({
+        let last = last_volume_apply.clone();
+        move |v| {
+            // Throttle: Slider fires continuously while dragging.
+            if last.get().elapsed() >= Duration::from_millis(200) {
+                last.set(std::time::Instant::now());
+                volume::set_volume(v.round().clamp(0.0, 100.0) as u32);
+            }
         }
+    });
+    popup.on_volume_released(move |v| {
+        volume::set_volume(v.round().clamp(0.0, 100.0) as u32);
+    });
+    popup.on_mute_toggled({
+        let weak_popup = popup.as_weak();
+        move || {
+            if let Some(popup) = weak_popup.upgrade() {
+                volume::set_muted(!popup.get_muted());
+            }
+        }
+    });
+    popup.on_sink_selected(move |name| {
+        volume::set_default_sink(&name);
     });
 
     // --- Settings window ---------------------------------------------------
@@ -272,6 +316,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             if let Some(panel) = weak_panel.upgrade() {
                 panel.set_wifi_open(false);
+                panel.set_volume_open(false);
             }
         }
     });

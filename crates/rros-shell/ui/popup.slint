@@ -1,11 +1,23 @@
 import { Theme } from "theme.slint";
+import { Slider, ComboBox } from "std-widgets.slint";
 
 export component Popup inherits Window {
     in property <string> heading;
     in property <string> detail;
     in-out property <bool> open;
+    // 0 = info popup (WiFi), 1 = volume popup.
+    in property <int> mode;
+    in-out property <float> volume;
+    in property <bool> muted;
+    in property <bool> audio-ok;
+    in property <[string]> sinks;
+    in-out property <int> sink-index;
     callback settings-clicked;
     callback dismiss;
+    callback volume-changed(float);
+    callback volume-released(float);
+    callback mute-toggled;
+    callback sink-selected(string);
 
     title: "rros-popup";
     no-frame: true;
@@ -37,12 +49,15 @@ export component Popup inherits Window {
                 font-weight: 600;
                 font-size: Theme.font-size;
             }
+            // --- info mode (WiFi) -------------------------------------
             Text {
+                visible: root.mode == 0;
                 text: root.detail;
                 color: Theme.text-muted;
                 font-size: Theme.font-size;
             }
             Rectangle {
+                visible: root.mode == 0;
                 width: settings-label.preferred-width + 2 * Theme.spacing;
                 height: Theme.panel-height - 12px;
                 border-radius: Theme.radius;
@@ -57,6 +72,61 @@ export component Popup inherits Window {
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
+            }
+            // --- volume mode ------------------------------------------
+            vol-slider := Slider {
+                visible: root.mode == 1 && root.audio-ok;
+                minimum: 0;
+                maximum: 100;
+                step: 1;
+                value <=> root.volume;
+                changed(v) => { root.volume-changed(v); }
+                released(v) => { root.volume-released(v); }
+            }
+            HorizontalLayout {
+                visible: root.mode == 1 && root.audio-ok;
+                spacing: Theme.spacing;
+                Text {
+                    text: root.muted ? "Muted" : "";
+                    color: Theme.text-muted;
+                    font-size: Theme.font-size;
+                    vertical-alignment: center;
+                }
+                vol-pct := Text {
+                    text: Math.round(root.volume) + "%";
+                    color: Theme.text;
+                    font-size: Theme.font-size;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    width: mute-label.preferred-width + 2 * Theme.spacing;
+                    height: Theme.panel-height - 16px;
+                    border-radius: Theme.radius;
+                    background: mtb.pressed ? Theme.surface-hover.darker(10%) : mtb.has-hover ? Theme.surface-hover : transparent;
+                    mtb := TouchArea {
+                        clicked => { root.mute-toggled(); }
+                    }
+                    mute-label := Text {
+                        text: root.muted ? "Unmute" : "Mute";
+                        color: Theme.text;
+                        font-size: Theme.font-size - 1px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            ComboBox {
+                visible: root.mode == 1 && root.audio-ok && root.sinks.length > 1;
+                model: root.sinks;
+                current-index <=> root.sink-index;
+                selected(v) => { root.sink-selected(v); }
+            }
+            Text {
+                visible: root.mode == 1 && !root.audio-ok;
+                text: "No audio server running";
+                color: Theme.text-muted;
+                font-size: Theme.font-size;
             }
         }
     }

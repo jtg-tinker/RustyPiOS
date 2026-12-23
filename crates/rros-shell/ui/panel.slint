@@ -93,6 +93,9 @@ export component Panel inherits Window {
     in property <bool> wifi-open;
     in property <bool> wifi-connected;
     in property <string> wifi-label;
+    in property <image> volume-img;
+    in property <string> volume-label;
+    in property <bool> volume-open;
     in property <image> mouse-img;
     in property <image> touch-img;
     in-out property <bool> dark <=> Theme.dark;
@@ -100,6 +103,7 @@ export component Panel inherits Window {
     callback launcher-clicked;
     callback task-clicked(int);
     callback wifi-clicked;
+    callback volume-clicked;
     callback settings-clicked;
     callback dark-changed(bool);
 
@@ -132,6 +136,12 @@ export component Panel inherits Window {
             label: root.wifi-label;
             active: root.wifi-open;
             clicked => { root.wifi-clicked(); }
+        }
+        TrayButton {
+            icon: root.volume-img;
+            label: root.volume-label;
+            active: root.volume-open;
+            clicked => { root.volume-clicked(); }
         }
         TrayButton {
             icon: root.settings-img;

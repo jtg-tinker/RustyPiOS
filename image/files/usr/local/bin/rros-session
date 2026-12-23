@@ -4,4 +4,10 @@
 export XDG_SESSION_TYPE=wayland
 export XDG_SESSION_DESKTOP=rros
 export XDG_CURRENT_DESKTOP=rros
+
+# Start the PulseAudio daemon for this session (no-op if already running).
+# Its native socket lands in $XDG_RUNTIME_DIR/pulse/, which clients
+# (pactl, the shell volume UI, Chromium via libpulse) find automatically.
+pulseaudio --start --log-target=journal 2>/dev/null || true
+
 exec /usr/local/bin/rros-compositor --kms -c /usr/local/bin/rros-shell

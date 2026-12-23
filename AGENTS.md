@@ -102,9 +102,13 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
   and `userconfig.service` shows the create-user wizard on tty8 when no user was configured. Imager customization
   is supported; flash with "Use custom" and pick the .img.xz.
 - Session startup: `rros-firstboot.service` (after userconfig + cloud-init) picks the first uid>=1000 user with a
-  login shell (fallback: creates `rros`/`raspberry`) and writes `rros-session.service.d/user.conf`.
+  login shell (fallback: creates locked `rros` user) and writes `rros-session.service.d/user.conf`.
   `rros-session.service` then autologins that user on tty7 as a logind/PAM session (same `systemd-run` pattern as
   pi-run-kms.sh — no greetd dependency) and runs `/usr/local/bin/rros-session`, which execs
   `rros-compositor --kms -c rros-shell`. Restart=on-failure.
-- Not in the image yet: audio (no pipewire/pulseaudio), XWayland, a real greeter/lock screen, on-screen
+- Audio: PulseAudio (`pulseaudio` + `pulseaudio-utils` + `alsa-utils` in packages.txt). `/etc/asound.conf`
+  routes ALSA clients through Pulse; `rros-session` runs `pulseaudio --start` per login; `dtparam=audio=on`
+  is ensured in inner-build.sh (snd_bcm2835 → headphone + HDMI sinks). The shell polls `pactl` for the
+  tray speaker icon/percent and a volume popup (slider/mute/sink picker) — `crates/rros-shell/src/volume.rs`.
+- Not in the image yet: XWayland, a real greeter/lock screen, on-screen
   keyboard, multi-output.

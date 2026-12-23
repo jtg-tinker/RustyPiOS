@@ -17,7 +17,7 @@ pub struct WifiStatus {
 /// Rasterize a `size`×`size` white icon buffer; Slint's `colorize` applies the
 /// theme color. Returns the pixel buffer (Send) so the `Image` can be built
 /// inside the UI thread's event-loop closure.
-fn icon(size: u32, draw: impl Fn(f64, f64) -> bool) -> SharedPixelBuffer<Rgba8Pixel> {
+pub(crate) fn icon(size: u32, draw: impl Fn(f64, f64) -> bool) -> SharedPixelBuffer<Rgba8Pixel> {
     let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(size, size);
     let px = buf.make_mut_slice();
     for y in 0..size as usize {
@@ -252,8 +252,11 @@ pub fn start(panel: &Panel, popup: &Popup, settings: &Settings) {
             let _ = weak_popup.upgrade_in_event_loop({
                 let (heading, detail) = (heading.clone(), detail.clone());
                 move |popup| {
-                    popup.set_heading(heading);
-                    popup.set_detail(detail);
+                    // Only drive the popup in info mode; volume mode owns it then.
+                    if popup.get_mode() == 0 {
+                        popup.set_heading(heading);
+                        popup.set_detail(detail);
+                    }
                 }
             });
             let _ = weak_settings.upgrade_in_event_loop(move |s| {

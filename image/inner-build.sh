@@ -83,6 +83,12 @@ chroot "$MNT" /usr/local/lib/rros-control-center/venv/bin/pip install \
     --no-cache-dir --quiet slint
 chmod 755 "$MNT/usr/local/bin/rros-control-center"
 
+# Audio: recent Raspberry Pi OS images already ship dtparam=audio=on, but
+# make sure the headphone/HDMI sound cards are enabled regardless.
+if ! grep -qE '^[[:space:]]*dtparam=audio=on' "$MNT/boot/firmware/config.txt"; then
+    echo 'dtparam=audio=on' >> "$MNT/boot/firmware/config.txt"
+fi
+
 mkdir -p "$MNT/etc/systemd/system/multi-user.target.wants"
 for u in rros-firstboot rros-session; do
     ln -sf "/etc/systemd/system/$u.service" \
