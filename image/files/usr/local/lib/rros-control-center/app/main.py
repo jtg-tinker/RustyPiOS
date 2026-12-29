@@ -26,6 +26,8 @@ VNC_PORT = os.environ.get("RROS_VNC", "5900")
 
 PANELS = [
     ("Appearance", f"{ADW}/legacy/preferences-desktop-wallpaper-symbolic.svg"),
+    ("Displays", f"{ADW}/legacy/preferences-desktop-display-symbolic.svg"),
+    ("Brightness", f"{ADW}/status/display-brightness-symbolic.svg"),
     ("Network", f"{ADW}/legacy/preferences-system-network-symbolic.svg"),
     ("Bluetooth", f"{ADW}/status/bluetooth-active-symbolic.svg"),
     ("Sharing", f"{ADW}/legacy/preferences-system-sharing-symbolic.svg"),
@@ -33,11 +35,19 @@ PANELS = [
     ("System", f"{ADW}/legacy/preferences-system-details-symbolic.svg"),
 ]
 
+# Keep these orders in sync with the ComboBox models in ui.slint.
+TASKBAR_HEIGHTS = [0, 32, 40, 48, 56, 64, 72, 80]
+TASKBAR_TEXT_SCALES = [0.75, 0.9, 1.0, 1.1, 1.25, 1.5]
+
 jobs = queue.Queue()
 
 
 def run_bg(fn):
     threading.Thread(target=fn, daemon=True).start()
+
+
+def nearest_index(values, value):
+    return min(range(len(values)), key=lambda i: abs(values[i] - value))
 
 
 def load_icon(path):
@@ -69,6 +79,18 @@ class SettingsApp(slint.load_file(APP_DIR / "ui.slint").SettingsWindow):
         self.about_rows = slint.ListModel(backends.about_rows())
         self.bt_powered = backends.bt_powered()
 
+        self._disp_connector = ""
+        self._disp_modes = []
+        self._disp_current = ""
+        self.refresh_display_ui()
+
+        bri, avail = backends.brightness_info()
+        self.brightness = bri
+        self.brightness_available = avail
+        self.brightness_icon = load_icon(
+            f"{ADW}/status/display-brightness-symbolic.svg")
+        self._bri_set_at = 0.0
+
         run_bg(self._load_timezones)
         run_bg(self._load_bt_devices)
 
@@ -83,11 +105,17 @@ class SettingsApp(slint.load_file(APP_DIR / "ui.slint").SettingsWindow):
 
     def reload_settings(self):
         s = settings.load()
-        self.dark_mode = s.get("dark", "0") == "1"
+        self.dark_mode = s.get("dark", "1") == "1"
         self.accent = int(s.get("accent", "0") or 0)
         self.wallpaper = int(s.get("wallpaper", "1") or 1)
         self.focus_follows_mouse = s.get("focus_follows_mouse", "0") == "1"
         self.vnc_enabled = s.get("vnc", "0") == "1"
+        self.taskbar_height_index = nearest_index(
+            TASKBAR_HEIGHTS, settings.get_float("taskbar_height", 0.0)
+        )
+        self.taskbar_text_index = nearest_index(
+            TASKBAR_TEXT_SCALES, settings.get_float("taskbar_text_scale", 1.0)
+        )
         ip = backends.ipv4_addresses().split()
         self.vnc_address = f"{ip[0]}:{VNC_PORT}" if ip else f"localhost:{VNC_PORT}"
         self._settings_mtime = settings.mtime()
@@ -127,6 +155,11 @@ class SettingsApp(slint.load_file(APP_DIR / "ui.slint").SettingsWindow):
         if self.bt_scanning and time.monotonic() > self._bt_scan_deadline:
             self.bt_scanning = False
             run_bg(self._load_bt_devices)
+        if self.brightness_available and \
+                time.monotonic() - self._bri_set_at > 2.0:
+            bri, _ = backends.brightness_info()
+            if abs(bri - self.brightness) > 1:
+                self.brightness = bri
         try:
             while True:
                 kind, data = jobs.get_nowait()
@@ -159,6 +192,24 @@ class SettingsApp(slint.load_file(APP_DIR / "ui.slint").SettingsWindow):
         self._settings_mtime = settings.mtime()
 
     @slint.callback
+    def set_taskbar_height_index(self, index):
+        index = int(index)
+        if not 0 <= index < len(TASKBAR_HEIGHTS):
+            return
+        settings.set("taskbar_height", TASKBAR_HEIGHTS[index])
+        self.taskbar_height_index = index
+        self._settings_mtime = settings.mtime()
+
+    @slint.callback
+    def set_taskbar_text_index(self, index):
+        index = int(index)
+        if not 0 <= index < len(TASKBAR_TEXT_SCALES):
+            return
+        settings.set("taskbar_text_scale", TASKBAR_TEXT_SCALES[index])
+        self.taskbar_text_index = index
+        self._settings_mtime = settings.mtime()
+
+    @slint.callback
     def set_dark(self, on):
         settings.set_dark(bool(on))
         self.dark_mode = bool(on)
@@ -184,6 +235,66 @@ class SettingsApp(slint.load_file(APP_DIR / "ui.slint").SettingsWindow):
     @slint.callback
     def open_nmtui(self):
         backends.open_nmtui()
+
+    # ---------------- displays ----------------
+
+    def refresh_display_ui(self):
+        info = backends.display_status()
+        self._disp_connector = info["connector"]
+        self._disp_modes = info["modes"]
+        self._disp_current = info["current"]
+        self.disp_rows = slint.ListModel(info["rows"])
+        native = info["native"] or info["current"]
+        auto = (f"Automatic ({native.replace('x', ' × ')})"
+                if native else "Automatic")
+        self.disp_modes = slint.ListModel([auto] + info["modes"])
+        saved = settings.get("resolution")
+        if saved and saved != "auto" and saved in info["modes"]:
+            self.disp_mode_index = info["modes"].index(saved) + 1
+        else:
+            self.disp_mode_index = 0
+        pending = backends.boot_video_params().get(info["connector"])
+        target = pending or (saved if saved != "auto" else "")
+        self.disp_restart_needed = bool(target and target != info["current"])
+        self.disp_note = info["note"]
+
+    @slint.callback
+    def refresh_displays(self):
+        self.refresh_display_ui()
+        self._notice("Displays detected")
+
+    @slint.callback
+    def set_resolution(self, i):
+        i = int(i)
+        modes = self._disp_modes
+        if not self._disp_connector or i < 0 or i > len(modes):
+            return
+        mode = "auto" if i == 0 else modes[i - 1]
+        settings.set("display", self._disp_connector)
+        settings.set("resolution", mode)
+        self._settings_mtime = settings.mtime()
+        ok = backends.apply_display_mode(self._disp_connector, mode)
+        self.disp_mode_index = i
+        pending = backends.boot_video_params().get(self._disp_connector)
+        self.disp_restart_needed = (
+            (mode == "auto" and bool(pending))
+            or (mode != "auto" and mode != self._disp_current))
+        if ok:
+            self._notice(
+                "Resolution will apply after restart" if mode != "auto"
+                else "Automatic resolution — applies after restart")
+        else:
+            self._notice(
+                "Saved preference; the root display helper is not installed")
+
+    # ---------------- brightness ----------------
+
+    @slint.callback
+    def set_brightness(self, pct):
+        pct = max(0.0, min(100.0, float(pct)))
+        self._bri_set_at = time.monotonic()
+        if not backends.set_brightness(pct):
+            self._notice("Couldn't change display brightness")
 
     # ---------------- bluetooth ----------------
 

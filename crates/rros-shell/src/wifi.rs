@@ -221,11 +221,6 @@ pub fn start(panel: &Panel, popup: &Popup, settings: &Settings) {
             let status = query();
             let img = wifi_icon(if status.connected { status.level } else { 0 });
             let connected = status.connected;
-            let label: slint::SharedString = if connected {
-                status.ssid.clone().into()
-            } else {
-                "WiFi".into()
-            };
             let heading: slint::SharedString = if connected {
                 format!("WiFi — {}", status.ssid).into()
             } else {
@@ -241,13 +236,9 @@ pub fn start(panel: &Panel, popup: &Popup, settings: &Settings) {
             } else {
                 "Not connected".into()
             };
-            let _ = weak_panel.upgrade_in_event_loop({
-                let label = label.clone();
-                move |panel| {
-                    panel.set_wifi_connected(connected);
-                    panel.set_wifi_img(Image::from_rgba8(img));
-                    panel.set_wifi_label(label);
-                }
+            let _ = weak_panel.upgrade_in_event_loop(move |panel| {
+                panel.set_wifi_connected(connected);
+                panel.set_wifi_img(Image::from_rgba8(img));
             });
             let _ = weak_popup.upgrade_in_event_loop({
                 let (heading, detail) = (heading.clone(), detail.clone());

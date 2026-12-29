@@ -1,0 +1,50 @@
+#!/bin/sh
+# apply-display-mode <connector> <WxH[@Hz]|auto>
+#
+# Persists a video= kernel parameter for one DRM connector in
+# /boot/firmware/cmdline.txt, so the KMS driver (and therefore
+# rros-compositor) uses the requested mode at next boot.
+# "auto" removes the override, restoring the display's native mode.
+#
+# Runs as root via a NOPASSWD sudo rule written by firstboot-setup (fresh
+# images) or rros-cc-update/install.sh (live systems).
+# Arguments are strictly validated: this script only ever rewrites the
+# video=<connector>:<mode> token, nothing else on the cmdline.
+set -eu
+
+conn="${1:?usage: apply-display-mode <connector> <mode|auto>}"
+mode="${2:?usage: apply-display-mode <connector> <mode|auto>}"
+
+case "$conn" in
+    ""|*[!A-Za-z0-9-]*)
+        echo "invalid connector: $conn" >&2; exit 2 ;;
+esac
+case "$mode" in
+    auto) ;;
+    [0-9]*x[0-9]*)
+        case "$mode" in
+            *[!0-9xX.@a-zA-Z]*)
+                echo "invalid mode: $mode" >&2; exit 2 ;;
+        esac ;;
+    *)
+        echo "invalid mode: $mode" >&2; exit 2 ;;
+esac
+
+cmd=/boot/firmware/cmdline.txt
+if [ ! -f "$cmd" ]; then
+    cmd=/boot/cmdline.txt
+fi
+[ -f "$cmd" ] || { echo "no kernel cmdline file found" >&2; exit 1; }
+
+esc=$(printf '%s' "$conn" | sed 's/[][\.*^$/]/\\&/g')
+line=$(tr -d '\n' < "$cmd" | sed -E \
+    -e "s/(^| )video=${esc}:[^ ]+//g" \
+    -e 's/  +/ /g' -e 's/^ +//' -e 's/ +$//')
+if [ "$mode" != "auto" ]; then
+    line="${line:+$line }video=${conn}:${mode}"
+fi
+
+cp "$cmd" "$cmd.bak"
+printf '%s\n' "$line" > "$cmd"
+sync
+echo "applied: video=${conn}:${mode} (effective at next boot)"

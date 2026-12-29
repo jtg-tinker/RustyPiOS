@@ -75,6 +75,12 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
   the taskbar list and IPC commands. Slint resizes itself back to its preferred size after mapping, so the
   compositor re-sends the configure when the committed size differs (bounded by `MAX_FIXUPS`).
 - Clicking the panel does not move keyboard focus, so taskbar `toggle` can tell which app is active.
+- `~/.config/rros/settings.conf` is shared with the Control Center. `rros-shell` preserves unknown keys and reads
+  `taskbar_height` (`0` = automatic) and `taskbar_text_scale` when the shell starts.
+- Control Center app files ship in `image/files/usr/local/lib/rros-control-center/` (Slint UI + Python; the
+  Slint venv is built in inner-build.sh). The Displays panel's resolution helper `apply-display-mode` is
+  installed alongside, and `firstboot-setup` writes `/etc/sudoers.d/rros-display-mode` (NOPASSWD, autologin
+  user only) — the same rule `rros-cc-update/install.sh` writes on live systems.
 - Launcher reads `.desktop` files (skips NoDisplay/Hidden/OnlyShowIn) and PNG icons only (no SVG renderer, to
   save memory). `rros-shell --open-launcher` opens it on start, used for screenshot tests.
 - IPC can be exercised on the Pi with `tools/pi-ipc-test.py` while the compositor runs.

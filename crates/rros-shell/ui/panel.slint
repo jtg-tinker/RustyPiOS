@@ -15,8 +15,10 @@ component PanelButton inherits Rectangle {
     in property <bool> active;
     in property <bool> dimmed;
     in property <length> max-label-width: 400px;
+    in property <length> panel-height;
+    in property <float> text-scale;
     callback clicked;
-    width: max(Theme.panel-height, min(txt.preferred-width, root.max-label-width) + 2 * Theme.spacing);
+    width: max(root.panel-height, min(txt.preferred-width, root.max-label-width) + 2 * Theme.spacing);
     border-radius: Theme.radius;
     background: ta.pressed ? Theme.surface-hover.darker(10%) : ta.has-hover || root.active ? Theme.surface-hover : transparent;
     txt := Text {
@@ -24,7 +26,7 @@ component PanelButton inherits Rectangle {
         width: parent.width - 2 * Theme.spacing;
         text: root.label;
         color: root.dimmed ? Theme.text-muted : Theme.panel-text;
-        font-size: Theme.font-size;
+        font-size: Theme.font-size * root.text-scale;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
@@ -44,29 +46,33 @@ component PanelButton inherits Rectangle {
 
 component TrayButton inherits Rectangle {
     in property <image> icon;
-    in property <string> label;
+    in property <string> label: "";
     in property <bool> active;
+    in property <length> panel-height;
+    in property <length> icon-size;
+    in property <float> text-scale;
     callback clicked;
-    width: max(Theme.panel-height, wifi-label.preferred-width + Theme.icon-size + 3 * Theme.spacing);
-    height: Theme.panel-height - 8px;
+    width: root.label == "" ? root.panel-height : max(root.panel-height, tray-label.preferred-width + root.icon-size + 3 * Theme.spacing);
+    height: root.panel-height - 8px;
     border-radius: Theme.radius;
     background: ta.pressed ? Theme.surface-hover.darker(10%) : ta.has-hover || root.active ? Theme.surface-hover : transparent;
     HorizontalLayout {
         alignment: center;
-        padding-left: Theme.spacing;
-        padding-right: Theme.spacing;
-        spacing: Theme.spacing;
+        padding-left: root.label == "" ? 0px : Theme.spacing;
+        padding-right: root.label == "" ? 0px : Theme.spacing;
+        spacing: root.label == "" ? 0px : Theme.spacing;
         Image {
-            width: Theme.icon-size;
-            height: Theme.icon-size;
+            width: root.icon-size;
+            height: root.icon-size;
             source: root.icon;
             colorize: Theme.panel-text;
             vertical-alignment: center;
         }
-        wifi-label := Text {
+        tray-label := Text {
+            visible: root.label != "";
             text: root.label;
             color: Theme.panel-text;
-            font-size: Theme.font-size;
+            font-size: Theme.font-size * root.text-scale;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -92,7 +98,6 @@ export component Panel inherits Window {
     in property <image> settings-img;
     in property <bool> wifi-open;
     in property <bool> wifi-connected;
-    in property <string> wifi-label;
     in property <image> volume-img;
     in property <string> volume-label;
     in property <bool> volume-open;
@@ -100,6 +105,10 @@ export component Panel inherits Window {
     in property <image> touch-img;
     in-out property <bool> dark <=> Theme.dark;
     in-out property <bool> touch <=> Theme.touch;
+    in-out property <length> taskbar-height: 0px;
+    in-out property <float> taskbar-text-scale: 1.0;
+    out property <length> panel-height: root.taskbar-height > 0px ? root.taskbar-height : Theme.panel-height;
+    out property <length> icon-size: Theme.icon-size > root.panel-height - 16px ? root.panel-height - 16px : Theme.icon-size;
     callback launcher-clicked;
     callback task-clicked(int);
     callback wifi-clicked;
@@ -110,9 +119,9 @@ export component Panel inherits Window {
     title: "rros-panel";
     no-frame: true;
     preferred-width: 1024px;
-    height: Theme.panel-height;
+    height: root.panel-height;
     background: Theme.surface;
-    default-font-size: Theme.font-size;
+    default-font-size: Theme.font-size * root.taskbar-text-scale;
 
     HorizontalLayout {
         padding: 4px;
@@ -120,6 +129,8 @@ export component Panel inherits Window {
         PanelButton {
             label: "Apps";
             active: root.launcher-open;
+            panel-height: root.panel-height;
+            text-scale: root.taskbar-text-scale;
             clicked => { root.launcher-clicked(); }
         }
         Rectangle { width: 1px; background: Theme.surface-hover; }
@@ -128,40 +139,52 @@ export component Panel inherits Window {
             active: task.focused;
             dimmed: task.minimized;
             max-label-width: 220px;
+            panel-height: root.panel-height;
+            text-scale: root.taskbar-text-scale;
             clicked => { root.task-clicked(task.id); }
         }
         Rectangle { horizontal-stretch: 1; }
         TrayButton {
             icon: root.wifi-img;
-            label: root.wifi-label;
             active: root.wifi-open;
+            panel-height: root.panel-height;
+            icon-size: root.icon-size;
+            text-scale: root.taskbar-text-scale;
             clicked => { root.wifi-clicked(); }
         }
         TrayButton {
             icon: root.volume-img;
             label: root.volume-label;
             active: root.volume-open;
+            panel-height: root.panel-height;
+            icon-size: root.icon-size;
+            text-scale: root.taskbar-text-scale;
             clicked => { root.volume-clicked(); }
         }
         TrayButton {
             icon: root.settings-img;
-            label: "";
+            active: false;
+            panel-height: root.panel-height;
+            icon-size: root.icon-size;
+            text-scale: root.taskbar-text-scale;
             clicked => { root.settings-clicked(); }
         }
         PanelButton {
             label: root.dark ? "Light" : "Dark";
+            panel-height: root.panel-height;
+            text-scale: root.taskbar-text-scale;
             clicked => { root.dark = !root.dark; root.dark-changed(root.dark); }
         }
         Rectangle {
-            width: Theme.panel-height;
-            height: Theme.panel-height - 8px;
+            width: root.panel-height;
+            height: root.panel-height - 8px;
             border-radius: Theme.radius;
             background: mt.pressed ? Theme.surface-hover.darker(10%) : mt.has-hover ? Theme.surface-hover : transparent;
             Image {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                width: Theme.icon-size;
-                height: Theme.icon-size;
+                width: root.icon-size;
+                height: root.icon-size;
                 source: root.touch ? root.touch-img : root.mouse-img;
                 colorize: Theme.panel-text;
             }

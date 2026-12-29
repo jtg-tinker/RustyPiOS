@@ -3,7 +3,12 @@ mod ipc;
 mod volume;
 mod wifi;
 
-use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
+};
 
 use rros_ipc::{Command, WindowState};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -30,7 +35,13 @@ fn settings_file() -> Option<PathBuf> {
     config_dir().map(|dir| dir.join("rros/settings.conf"))
 }
 
-/// (accent, wallpaper, focus_follows_mouse, dark, vnc) persisted in ~/.config/rros/settings.conf.
+const TASKBAR_HEIGHT_MIN: f32 = 32.0;
+const TASKBAR_HEIGHT_MAX: f32 = 128.0;
+const TASKBAR_TEXT_SCALE_MIN: f32 = 0.75;
+const TASKBAR_TEXT_SCALE_MAX: f32 = 1.5;
+
+/// Preferences persisted in ~/.config/rros/settings.conf. A taskbar height of
+/// 0 means "automatic" (follow the current touch/mouse panel metrics).
 #[derive(Clone, Copy)]
 struct Prefs {
     accent: i32,
@@ -38,18 +49,19 @@ struct Prefs {
     ffwm: bool,
     dark: bool,
     vnc: bool,
+    taskbar_height: f32,
+    taskbar_text_scale: f32,
 }
 
-fn load_prefs() -> Prefs {
+fn parse_prefs(text: &str) -> Prefs {
     let mut prefs = Prefs {
         accent: 0,
         wallpaper: 0,
         ffwm: false,
         dark: true,
         vnc: true,
-    };
-    let Some(text) = settings_file().and_then(|p| std::fs::read_to_string(p).ok()) else {
-        return prefs;
+        taskbar_height: 0.0,
+        taskbar_text_scale: 1.0,
     };
     for line in text.lines() {
         let Some((key, value)) = line.split_once('=') else {
@@ -61,26 +73,86 @@ fn load_prefs() -> Prefs {
             ("focus_follows_mouse", "1" | "true") => prefs.ffwm = true,
             ("dark", "0" | "false") => prefs.dark = false,
             ("vnc", "0" | "false" | "off") => prefs.vnc = false,
+            ("taskbar_height", v) => {
+                let height = v.parse::<f32>().unwrap_or(0.0);
+                prefs.taskbar_height = if height.is_finite() && height > 0.0 {
+                    height.clamp(TASKBAR_HEIGHT_MIN, TASKBAR_HEIGHT_MAX)
+                } else {
+                    0.0
+                };
+            }
+            ("taskbar_text_scale", v) => {
+                let scale = v.parse::<f32>().unwrap_or(1.0);
+                prefs.taskbar_text_scale = if scale.is_finite() {
+                    scale.clamp(TASKBAR_TEXT_SCALE_MIN, TASKBAR_TEXT_SCALE_MAX)
+                } else {
+                    1.0
+                };
+            }
             _ => {}
         }
     }
     prefs
 }
 
-fn save_prefs(prefs: Prefs) {
-    let Some(path) = settings_file() else {
-        return;
-    };
+fn load_prefs() -> Prefs {
+    let text = settings_file()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    parse_prefs(&text)
+}
+
+fn atomic_write(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
+        std::fs::create_dir_all(dir)?;
     }
-    let _ = std::fs::write(
-        path,
-        format!(
-            "accent={}\nwallpaper={}\nfocus_follows_mouse={}\ndark={}\nvnc={}\n",
-            prefs.accent, prefs.wallpaper, prefs.ffwm as u8, prefs.dark as u8, prefs.vnc as u8
-        ),
-    );
+    let tmp = path.with_extension("rros-tmp");
+    std::fs::write(&tmp, text)?;
+    if let Err(err) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err);
+    }
+    Ok(())
+}
+
+/// Updates the keys rros-shell owns while preserving comments and keys owned
+/// by other tools (notably the Control Center).
+fn save_prefs_to(path: &Path, prefs: Prefs) {
+    let values = [
+        ("accent", prefs.accent.to_string()),
+        ("wallpaper", prefs.wallpaper.to_string()),
+        ("focus_follows_mouse", (prefs.ffwm as u8).to_string()),
+        ("dark", (prefs.dark as u8).to_string()),
+        ("vnc", (prefs.vnc as u8).to_string()),
+        ("taskbar_height", prefs.taskbar_height.to_string()),
+        ("taskbar_text_scale", prefs.taskbar_text_scale.to_string()),
+    ];
+    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let mut lines: Vec<String> = existing.lines().map(str::to_string).collect();
+    for (key, value) in values {
+        let pair = format!("{key}={value}");
+        let mut found = false;
+        for line in &mut lines {
+            if line.split_once('=').is_some_and(|(k, _)| k.trim() == key) {
+                *line = pair.clone();
+                found = true;
+            }
+        }
+        if !found {
+            lines.push(pair);
+        }
+    }
+    let mut text = lines.join("\n");
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    let _ = atomic_write(path, &text);
+}
+
+fn save_prefs(prefs: Prefs) {
+    if let Some(path) = settings_file() {
+        save_prefs_to(&path, prefs);
+    }
 }
 
 /// Sets `key = value` inside the `[Settings]` group of a GTK-style ini file,
@@ -196,6 +268,8 @@ fn main() -> Result<(), slint::PlatformError> {
         settings_win.set_vnc(p.vnc);
         apply_dark(p.dark);
         panel.set_dark(p.dark);
+        panel.set_taskbar_height(p.taskbar_height);
+        panel.set_taskbar_text_scale(p.taskbar_text_scale);
     }
 
     let weak_panel = panel.as_weak();
@@ -482,4 +556,54 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     panel.run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_taskbar_prefs_with_defaults_and_clamps() {
+        let prefs = parse_prefs("taskbar_height=56\ntaskbar_text_scale=1.25\n");
+        assert_eq!(prefs.taskbar_height, 56.0);
+        assert_eq!(prefs.taskbar_text_scale, 1.25);
+
+        let auto = parse_prefs("taskbar_height=0\ntaskbar_text_scale=bad\n");
+        assert_eq!(auto.taskbar_height, 0.0);
+        assert_eq!(auto.taskbar_text_scale, 1.0);
+
+        let clamped = parse_prefs("taskbar_height=999\ntaskbar_text_scale=0.1\n");
+        assert_eq!(clamped.taskbar_height, TASKBAR_HEIGHT_MAX);
+        assert_eq!(clamped.taskbar_text_scale, TASKBAR_TEXT_SCALE_MIN);
+    }
+
+    #[test]
+    fn save_prefs_preserves_unknown_keys() {
+        let path =
+            std::env::temp_dir().join(format!("rros-shell-save-prefs-{}.conf", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, "# keep me\ncustom_key=keep\naccent=1\n").unwrap();
+
+        save_prefs_to(
+            &path,
+            Prefs {
+                accent: 3,
+                wallpaper: 2,
+                ffwm: true,
+                dark: false,
+                vnc: true,
+                taskbar_height: 56.0,
+                taskbar_text_scale: 1.25,
+            },
+        );
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("# keep me\n"));
+        assert!(text.contains("custom_key=keep\n"));
+        assert!(text.contains("accent=3\n"));
+        assert!(text.contains("taskbar_height=56\n"));
+        assert!(text.contains("taskbar_text_scale=1.25\n"));
+        assert!(!text.contains("accent=1\n"));
+        let _ = std::fs::remove_file(&path);
+    }
 }

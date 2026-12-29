@@ -6,6 +6,7 @@ shell never observes a partially written file.
 """
 
 import configparser
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -65,6 +66,14 @@ def get_int(key: str, default: int = 0) -> int:
         return int(get(key, str(default)))
     except ValueError:
         return default
+
+
+def get_float(key: str, default: float = 0.0) -> float:
+    try:
+        value = float(get(key, str(default)))
+    except ValueError:
+        return default
+    return value if math.isfinite(value) else default
 
 
 def get_bool(key: str, default: bool = False) -> bool:

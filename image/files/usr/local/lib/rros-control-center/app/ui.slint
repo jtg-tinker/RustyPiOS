@@ -1,4 +1,4 @@
-import { Button, Switch, LineEdit, ComboBox, ListView, ScrollView, Spinner, Palette } from "std-widgets.slint";
+import { Button, Switch, LineEdit, ComboBox, ListView, ScrollView, Slider, Spinner, Palette } from "std-widgets.slint";
 
 export struct PanelData { title: string, icon: image }
 export struct ConnData { name: string, kind: string, device: string }
@@ -59,8 +59,22 @@ export component SettingsWindow inherits Window {
     in property <bool> dark-mode: true;
     in property <int> accent: 3;
     in property <int> wallpaper: 1;
+    in property <int> taskbar-height-index: 0;
+    in property <int> taskbar-text-index: 2;
     in property <bool> focus-follows-mouse: false;
     in-out property <int> wallpaper-count: 5;
+
+    // ---- displays ----
+    in property <[AboutRowData]> disp-rows: [];
+    in property <[string]> disp-modes: [];
+    in property <int> disp-mode-index: 0;
+    in property <bool> disp-restart-needed: false;
+    in property <string> disp-note: "";
+
+    // ---- brightness ----
+    in-out property <float> brightness: 100;
+    in property <bool> brightness-available: false;
+    in property <image> brightness-icon;
 
     // ---- sharing ----
     in property <bool> vnc-enabled: false;
@@ -95,9 +109,14 @@ export component SettingsWindow inherits Window {
     // ---- callbacks (wired to python) ----
     callback set-accent(int);
     callback set-wallpaper(int);
+    callback set-taskbar-height-index(int);
+    callback set-taskbar-text-index(int);
     callback set-dark(bool);
     callback set-focus-follows-mouse(bool);
     callback set-vnc(bool);
+    callback set-resolution(int);
+    callback set-brightness(float);
+    callback refresh-displays();
     callback refresh-network();
     callback set-wifi(bool);
     callback open-nmtui();
@@ -125,6 +144,10 @@ export component SettingsWindow inherits Window {
         "Orange", "Red", "Pink", "Purple", "Slate"
     ];
     property <color> accent-brush: accents[Math.clamp(root.accent, 0, 9)];
+
+    init => {
+        Palette.color-scheme = root.dark-mode ? ColorScheme.dark : ColorScheme.light;
+    }
 
     changed dark-mode => {
         Palette.color-scheme = root.dark-mode ? ColorScheme.dark : ColorScheme.light;
@@ -291,6 +314,37 @@ export component SettingsWindow inherits Window {
                     }
 
                     Card {
+                        height: 120px;
+                        VerticalLayout {
+                            SettingRow {
+                                label: "Taskbar height";
+                                description: "Panel height; Automatic follows touch mode";
+                                ComboBox {
+                                    width: 170px;
+                                    model: ["Automatic", "32 px", "40 px", "48 px", "56 px", "64 px", "72 px", "80 px"];
+                                    current-index: root.taskbar-height-index;
+                                    selected(v) => {
+                                        root.set-taskbar-height-index(self.current-index);
+                                    }
+                                }
+                            }
+                            Divider {}
+                            SettingRow {
+                                label: "Taskbar text";
+                                description: "Panel text size";
+                                ComboBox {
+                                    width: 170px;
+                                    model: ["75%", "90%", "100%", "110%", "125%", "150%"];
+                                    current-index: root.taskbar-text-index;
+                                    selected(v) => {
+                                        root.set-taskbar-text-index(self.current-index);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Card {
                         height: 94px;
                         VerticalLayout {
                             SettingRow {
@@ -306,14 +360,174 @@ export component SettingsWindow inherits Window {
                     }
 
                     DimText {
-                        text: "Appearance changes apply when you next log in.";
+                        text: "Appearance and taskbar changes apply when you next log in.";
                         horizontal-alignment: center;
                     }
                 }
             }
 
-            // ======== PAGE 1: NETWORK ========
+            // ======== PAGE 1: DISPLAYS ========
             if root.current-page == 1: ScrollView {
+                VerticalLayout {
+                    spacing: 14px;
+                    alignment: start;
+                    Text { text: "Displays"; font-size: 22px; font-weight: 700; color: Palette.foreground; }
+
+                    Card {
+                        VerticalLayout {
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            for r in root.disp-rows: SettingRow {
+                                label: r.label;
+                                DimText { text: r.value; }
+                            }
+                            if root.disp-rows.length == 0: SettingRow {
+                                label: "No display detected";
+                            }
+                        }
+                    }
+
+                    Card {
+                        VerticalLayout {
+                            SettingRow {
+                                label: "Resolution";
+                                description: "Screen mode for the primary display";
+                                ComboBox {
+                                    width: 220px;
+                                    model: root.disp-modes;
+                                    current-index: root.disp-mode-index;
+                                    enabled: root.disp-modes.length > 0;
+                                    selected(v) => {
+                                        root.set-resolution(self.current-index);
+                                    }
+                                }
+                            }
+                            if root.disp-note != "": Divider {}
+                            if root.disp-note != "": SettingRow {
+                                label: "Note";
+                                DimText { text: root.disp-note; }
+                            }
+                        }
+                    }
+
+                    if root.disp-restart-needed: Card {
+                        height: 64px;
+                        background: root.accent-brush.with-alpha(0.15);
+                        border-color: root.accent-brush;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 10px;
+                            Text {
+                                text: "New resolution applies after restart";
+                                color: Palette.foreground;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {}
+                            Button {
+                                text: "Restart Now";
+                                clicked => { root.request-power("reboot"); }
+                            }
+                        }
+                    }
+
+                    if root.pending-power != "": Card {
+                        height: 64px;
+                        background: #e62d42.with-alpha(0.15);
+                        border-color: #e62d42;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 10px;
+                            Text {
+                                text: "Confirm " + root.pending-power + "?";
+                                color: Palette.foreground;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {}
+                            Button {
+                                text: "Cancel";
+                                clicked => { root.pending-power = ""; }
+                            }
+                            Button {
+                                text: "Confirm";
+                                clicked => { root.confirm-power(); }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Button {
+                            text: "Detect Displays";
+                            clicked => { root.refresh-displays(); }
+                        }
+                    }
+
+                    DimText {
+                        text: "Display size and modes are auto-detected from the connected display (EDID).";
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            // ======== PAGE 2: BRIGHTNESS ========
+            if root.current-page == 2: ScrollView {
+                VerticalLayout {
+                    spacing: 14px;
+                    alignment: start;
+                    Text { text: "Brightness"; font-size: 22px; font-weight: 700; color: Palette.foreground; }
+
+                    if root.brightness-available: Card {
+                        height: 108px;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 14px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                RowLabel { text: "Brightness"; }
+                                Rectangle {}
+                                DimText { text: Math.round(root.brightness) + "%"; }
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Image {
+                                    source: root.brightness-icon;
+                                    width: 18px;
+                                    height: 18px;
+                                    colorize: Palette.foreground;
+                                    vertical-alignment: center;
+                                }
+                                Slider {
+                                    minimum: 0;
+                                    maximum: 100;
+                                    value <=> root.brightness;
+                                    horizontal-stretch: 1;
+                                    changed(v) => { root.set-brightness(v); }
+                                }
+                            }
+                        }
+                    }
+
+                    if !root.brightness-available: Card {
+                        height: 62px;
+                        SettingRow {
+                            label: "Brightness";
+                            DimText { text: "No adjustable display backlight found"; }
+                        }
+                    }
+
+                    if root.brightness-available: DimText {
+                        text: "Shortcut: hold Alt+B and press + or −";
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            // ======== PAGE 3: NETWORK ========
+            if root.current-page == 3: ScrollView {
                 VerticalLayout {
                     spacing: 14px;
                     alignment: start;
@@ -378,8 +592,8 @@ export component SettingsWindow inherits Window {
                 }
             }
 
-            // ======== PAGE 2: BLUETOOTH ========
-            if root.current-page == 2: ScrollView {
+            // ======== PAGE 4: BLUETOOTH ========
+            if root.current-page == 4: ScrollView {
                 VerticalLayout {
                     spacing: 14px;
                     alignment: start;
@@ -457,8 +671,8 @@ export component SettingsWindow inherits Window {
                 }
             }
 
-            // ======== PAGE 3: SHARING ========
-            if root.current-page == 3: ScrollView {
+            // ======== PAGE 5: SHARING ========
+            if root.current-page == 5: ScrollView {
                 VerticalLayout {
                     spacing: 14px;
                     alignment: start;
@@ -495,8 +709,8 @@ export component SettingsWindow inherits Window {
                 }
             }
 
-            // ======== PAGE 4: DATE & TIME ========
-            if root.current-page == 4: ScrollView {
+            // ======== PAGE 6: DATE & TIME ========
+            if root.current-page == 6: ScrollView {
                 VerticalLayout {
                     spacing: 14px;
                     alignment: start;
@@ -567,8 +781,8 @@ export component SettingsWindow inherits Window {
                 }
             }
 
-            // ======== PAGE 5: SYSTEM ========
-            if root.current-page == 5: ScrollView {
+            // ======== PAGE 7: SYSTEM ========
+            if root.current-page == 7: ScrollView {
                 VerticalLayout {
                     spacing: 14px;
                     alignment: start;

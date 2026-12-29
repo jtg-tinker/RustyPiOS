@@ -2,11 +2,13 @@
 timedatectl, hostnamectl, systemctl. Everything is best-effort: failures
 return friendly fallback values instead of raising into the UI."""
 
+import os
 import re
 import shutil
 import socket
 import subprocess
 from dataclasses import dataclass, field
+from pathlib import Path
 
 TIMEOUT = 8
 
@@ -237,6 +239,221 @@ def set_hostname(name: str) -> bool:
     return socket.gethostname() == name
 
 
+# ---------------- Brightness ----------------
+
+BACKLIGHT_DIR = Path("/sys/class/backlight")
+
+
+def _backlight_device() -> Path | None:
+    try:
+        for dev in sorted(BACKLIGHT_DIR.iterdir()):
+            try:
+                if int((dev / "max_brightness").read_text()) > 0:
+                    return dev
+            except (OSError, ValueError):
+                continue
+    except OSError:
+        pass
+    return None
+
+
+def brightness_info() -> tuple:
+    """Return (brightness percent 0-100, available)."""
+    dev = _backlight_device()
+    if not dev:
+        return 0.0, False
+    try:
+        maxb = int((dev / "max_brightness").read_text())
+        cur = int((dev / "brightness").read_text())
+        return round(cur / maxb * 100), True
+    except (OSError, ValueError):
+        return 0.0, False
+
+
+def set_brightness(pct: float) -> bool:
+    dev = _backlight_device()
+    if not dev:
+        return False
+    try:
+        maxb = int((dev / "max_brightness").read_text())
+        # clamp to >=1 so the screen can never be driven fully black
+        raw = max(1, min(maxb, round(maxb * pct / 100)))
+        (dev / "brightness").write_text(str(raw))
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+# ---------------- Displays ----------------
+
+DRM_DIR = Path("/sys/class/drm")
+CMDLINE_FILE = Path("/boot/firmware/cmdline.txt")
+DRI_STATE = Path("/sys/kernel/debug/dri/0/state")
+DISPLAY_HELPER = "/usr/local/lib/rros-control-center/apply-display-mode"
+
+
+def _connectors() -> list:
+    """All DRM connector dirs, e.g. /sys/class/drm/card0-HDMI-A-1."""
+    try:
+        return sorted(
+            (p for p in DRM_DIR.iterdir()
+             if "-" in p.name and "Writeback" not in p.name),
+            key=lambda p: p.name,
+        )
+    except OSError:
+        return []
+
+
+def _read(path: Path, binary: bool = False):
+    try:
+        return path.read_bytes() if binary else path.read_text().strip()
+    except OSError:
+        return b"" if binary else ""
+
+
+def _parse_edid(raw: bytes) -> dict:
+    """Pull monitor name, physical size (mm) and native mode from EDID 1.x."""
+    info = {"name": "", "phys_mm": None, "native": ""}
+    if len(raw) < 128 or raw[:8] != b"\x00\xff\xff\xff\xff\xff\xff\x00":
+        return info
+    if raw[21] and raw[22]:
+        info["phys_mm"] = (raw[21] * 10, raw[22] * 10)
+    dtd = raw[38:56]
+    if dtd[0] or dtd[1]:
+        hactive = dtd[2] | ((dtd[4] & 0xF0) << 4)
+        hblank = dtd[3] | ((dtd[4] & 0x0F) << 8)
+        vactive = dtd[5] | ((dtd[7] & 0xF0) << 4)
+        vblank = dtd[6] | ((dtd[7] & 0x0F) << 8)
+        khz = int.from_bytes(dtd[0:2], "little") * 10
+        total = (hactive + hblank) * (vactive + vblank)
+        hz = round(khz * 1000 / total) if total else 0
+        info["native"] = f"{hactive}x{vactive}" + (f"@{hz}" if hz else "")
+    for off in range(54, 126, 18):
+        d = raw[off:off + 18]
+        if len(d) == 18 and d[3] == 0xFC:
+            info["name"] = (d[5:].split(b"\n")[0]
+                            .decode("ascii", "replace").strip())
+    return info
+
+
+def _live_modes() -> dict:
+    """connector name -> (mode, refresh Hz) for active CRTCs, from the
+    kernel DRM state dump (world-readable debugfs)."""
+    state = _read(DRI_STATE)
+    if not state:
+        return {}
+    connectors = re.findall(r"^connector\[\d+\]:\s*(\S+)", state, re.M)
+    out = {}
+    for block in re.finditer(
+            r"^crtc\[\d+\]:.*?(?=^crtc\[|^connector\[|\Z)",
+            state, re.M | re.S):
+        b = block.group(0)
+        if "enable=1" not in b:
+            continue
+        m = re.search(r'mode: "([^"]+)":\s*(\d+)', b)
+        cm = re.search(r"connector_mask=(\d+)", b)
+        if not (m and cm):
+            continue
+        mask = int(cm.group(1))
+        for i, name in enumerate(connectors):
+            if mask & (1 << i):
+                out[name] = (m.group(1), int(m.group(2)))
+    return out
+
+
+def displays() -> list:
+    """Detected displays (connected connectors), with EDID + live mode."""
+    live = _live_modes()
+    out = []
+    for d in _connectors():
+        conn = d.name.split("-", 1)[1]
+        entry = {
+            "connector": conn,
+            "connected": _read(d / "status") == "connected",
+            "modes": _read(d / "modes").splitlines(),
+            "live": live.get(conn, ("", 0)),
+        }
+        entry.update(_parse_edid(_read(d / "edid", binary=True)))
+        out.append(entry)
+    return out
+
+
+def boot_video_params() -> dict:
+    """connector -> video= mode already queued in the kernel cmdline."""
+    out = {}
+    for tok in _read(CMDLINE_FILE).split():
+        if tok.startswith("video=") and ":" in tok:
+            conn, mode = tok[6:].split(":", 1)
+            out[conn] = mode
+    return out
+
+
+def display_status() -> dict:
+    """Everything the Displays panel needs, in UI-ready form."""
+    rows, primary, connected = [], None, 0
+    for c in displays():
+        if not c["connected"]:
+            continue
+        connected += 1
+        primary = primary or c
+        name = c["name"] or (
+            "Built-in panel" if c["connector"].startswith("DSI")
+            else c["connector"])
+        rows.append({"label": "Display", "value": f"{c['connector']} — {name}"})
+        mode, hz = c["live"]
+        native = c["native"].split("@")[0]
+        cur = mode or (c["modes"][0] if c["modes"] else "—")
+        label = f"{cur.replace('x', ' × ')}"
+        if hz:
+            label += f" @ {hz} Hz"
+        if native and mode == native:
+            label += " (native)"
+        rows.append({"label": "Resolution", "value": label})
+        if c["phys_mm"]:
+            w, h = c["phys_mm"]
+            diag = (w ** 2 + h ** 2) ** 0.5 / 25.4
+            rows.append({"label": "Screen size",
+                         "value": f"{w} × {h} mm ({diag:.1f}\")"})
+        else:
+            rows.append({"label": "Screen size", "value": "Unknown (no EDID)"})
+    modes = primary["modes"] if primary else []
+    live = primary["live"][0] if primary else ""
+    note = ""
+    if not primary:
+        note = "No display detected."
+    elif len(modes) <= 1:
+        note = "This display reports a single fixed mode."
+    return {
+        "rows": rows,
+        "connector": primary["connector"] if primary else "",
+        "modes": modes,
+        "native": primary["native"].split("@")[0] if primary else "",
+        "current": live,
+        "connected": connected,
+        "note": note,
+    }
+
+
+def apply_display_mode(connector: str, mode: str) -> bool:
+    """Persist video=<connector>:<mode> in the kernel cmdline via the
+    root helper (NOPASSWD sudo rule installed by install-display-helper).
+    mode 'auto' removes the override. Takes effect on next boot."""
+    if mode != "auto":
+        if not re.fullmatch(r"[A-Za-z0-9-]+", connector or ""):
+            return False
+        if not re.fullmatch(r"\d+x\d+(@\d+(\.\d+)?[a-zA-Z]*)?", mode or ""):
+            return False
+    if not os.access(DISPLAY_HELPER, os.X_OK):
+        return False
+    try:
+        out = subprocess.run(
+            ["sudo", "-n", DISPLAY_HELPER, connector or "-", mode],
+            capture_output=True, text=True, timeout=TIMEOUT)
+        return out.returncode == 0
+    except Exception:
+        return False
+
+
 # ---------------- Power ----------------
 
 def power_action(action: str) -> None:
@@ -248,10 +465,11 @@ def power_action(action: str) -> None:
     }
     cmd = cmds.get(action)
     if cmd:
-        # loginctl terminate-user works for self via session leader; systemctl
-        # power actions go through sudo (passwordless on this system).
+        # loginctl terminate-user works for self via session leader; the
+        # systemctl power actions are granted to the active local session
+        # by polkit (org.freedesktop.login1), so no sudo is needed.
         subprocess.Popen(
-            (["sudo", "-n"] if cmd[0] == "systemctl" else []) + cmd,
+            cmd,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True,
         )

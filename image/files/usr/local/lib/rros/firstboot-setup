@@ -22,4 +22,20 @@ fi
 
 mkdir -p "$USER_CONF_D"
 printf '[Service]\nUser=%s\n' "$USER_NAME" > "$USER_CONF_D/user.conf"
+
+# Passwordless sudo for the Control Center display-mode helper, limited to the
+# autologin user. Same rule rros-cc-update/install.sh writes on live systems.
+SUDOERS_D=/etc/sudoers.d
+mkdir -p "$SUDOERS_D"
+SUDOERS_TMP=$(mktemp "$SUDOERS_D/.rros-display-mode.XXXXXX")
+trap 'rm -f "$SUDOERS_TMP"' EXIT
+printf '%s ALL=(root) NOPASSWD: /usr/local/lib/rros-control-center/apply-display-mode\n' \
+    "$USER_NAME" > "$SUDOERS_TMP"
+chmod 440 "$SUDOERS_TMP"
+if command -v visudo >/dev/null 2>&1; then
+    visudo -cf "$SUDOERS_TMP" >/dev/null
+fi
+mv "$SUDOERS_TMP" "$SUDOERS_D/rros-display-mode"
+trap - EXIT
+
 systemctl daemon-reload
