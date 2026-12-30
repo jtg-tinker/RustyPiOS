@@ -61,6 +61,7 @@ export component SettingsWindow inherits Window {
     in property <int> wallpaper: 1;
     in property <int> taskbar-height-index: 0;
     in property <int> taskbar-text-index: 2;
+    in property <int> taskbar-fallback-index: 0;
     in property <bool> focus-follows-mouse: false;
     in-out property <int> wallpaper-count: 5;
 
@@ -111,6 +112,7 @@ export component SettingsWindow inherits Window {
     callback set-wallpaper(int);
     callback set-taskbar-height-index(int);
     callback set-taskbar-text-index(int);
+    callback set-taskbar-fallback-index(int);
     callback set-dark(bool);
     callback set-focus-follows-mouse(bool);
     callback set-vnc(bool);
@@ -314,7 +316,7 @@ export component SettingsWindow inherits Window {
                     }
 
                     Card {
-                        height: 120px;
+                        height: 172px;
                         VerticalLayout {
                             SettingRow {
                                 label: "Taskbar height";
@@ -338,6 +340,19 @@ export component SettingsWindow inherits Window {
                                     current-index: root.taskbar-text-index;
                                     selected(v) => {
                                         root.set-taskbar-text-index(self.current-index);
+                                    }
+                                }
+                            }
+                            Divider {}
+                            SettingRow {
+                                label: "Taskbar fallback icon";
+                                description: "Icon for apps without one";
+                                ComboBox {
+                                    width: 170px;
+                                    model: ["Window", "Terminal", "Globe", "Document", "Gear"];
+                                    current-index: root.taskbar-fallback-index;
+                                    selected(v) => {
+                                        root.set-taskbar-fallback-index(self.current-index);
                                     }
                                 }
                             }

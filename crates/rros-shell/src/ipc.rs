@@ -16,8 +16,13 @@ pub struct Compositor {
 }
 
 impl Compositor {
-    /// Connects in the background (retrying) and calls `on_windows` with every window list update.
-    pub fn connect(on_windows: impl Fn(Vec<WindowInfo>) + Send + 'static) -> Self {
+    /// Connects in the background (retrying) and calls `on_windows` with every
+    /// window list update and `on_dismiss` on a `D` line (click outside the
+    /// shell popup).
+    pub fn connect(
+        on_windows: impl Fn(Vec<WindowInfo>) + Send + 'static,
+        on_dismiss: impl Fn() + Send + 'static,
+    ) -> Self {
         let compositor = Self::default();
         let Ok(display) = std::env::var("WAYLAND_DISPLAY") else {
             return compositor;
@@ -31,6 +36,10 @@ impl Compositor {
                     let mut decoder = WindowListDecoder::default();
                     for line in BufReader::new(stream).lines() {
                         let Ok(line) = line else { break };
+                        if line == "D" {
+                            on_dismiss();
+                            continue;
+                        }
                         if let Some(windows) = decoder.feed_line(&line) {
                             on_windows(windows);
                         }

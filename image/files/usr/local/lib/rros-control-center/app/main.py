@@ -38,6 +38,7 @@ PANELS = [
 # Keep these orders in sync with the ComboBox models in ui.slint.
 TASKBAR_HEIGHTS = [0, 32, 40, 48, 56, 64, 72, 80]
 TASKBAR_TEXT_SCALES = [0.75, 0.9, 1.0, 1.1, 1.25, 1.5]
+TASKBAR_FALLBACK_ICONS = ["Window", "Terminal", "Globe", "Document", "Gear"]
 
 jobs = queue.Queue()
 
@@ -116,6 +117,9 @@ class SettingsApp(slint.load_file(APP_DIR / "ui.slint").SettingsWindow):
         self.taskbar_text_index = nearest_index(
             TASKBAR_TEXT_SCALES, settings.get_float("taskbar_text_scale", 1.0)
         )
+        self.taskbar_fallback_index = max(
+            0, min(int(s.get("taskbar_fallback_icon", "0") or 0),
+                   len(TASKBAR_FALLBACK_ICONS) - 1))
         ip = backends.ipv4_addresses().split()
         self.vnc_address = f"{ip[0]}:{VNC_PORT}" if ip else f"localhost:{VNC_PORT}"
         self._settings_mtime = settings.mtime()
@@ -207,6 +211,15 @@ class SettingsApp(slint.load_file(APP_DIR / "ui.slint").SettingsWindow):
             return
         settings.set("taskbar_text_scale", TASKBAR_TEXT_SCALES[index])
         self.taskbar_text_index = index
+        self._settings_mtime = settings.mtime()
+
+    @slint.callback
+    def set_taskbar_fallback_index(self, index):
+        index = int(index)
+        if not 0 <= index < len(TASKBAR_FALLBACK_ICONS):
+            return
+        settings.set("taskbar_fallback_icon", index)
+        self.taskbar_fallback_index = index
         self._settings_mtime = settings.mtime()
 
     @slint.callback

@@ -170,24 +170,18 @@ fn query() -> WifiStatus {
                     status.ssid = ssid.to_string();
                 }
             }
-            if let Some(rest) = line.strip_prefix("signal:") {
-                if let Some(dbm) = rest
-                    .trim()
-                    .trim_end_matches(" dBm")
-                    .trim()
-                    .parse::<i32>()
-                    .ok()
-                {
-                    status.level = if dbm >= -50 {
-                        4
-                    } else if dbm >= -60 {
-                        3
-                    } else if dbm >= -70 {
-                        2
-                    } else {
-                        1
-                    };
-                }
+            if let Some(rest) = line.strip_prefix("signal:")
+                && let Ok(dbm) = rest.trim().trim_end_matches(" dBm").trim().parse::<i32>()
+            {
+                status.level = if dbm >= -50 {
+                    4
+                } else if dbm >= -60 {
+                    3
+                } else if dbm >= -70 {
+                    2
+                } else {
+                    1
+                };
             }
         }
     }
@@ -207,12 +201,12 @@ fn query() -> WifiStatus {
 
 /// Poll every 10 s and push status to the panel + popup. Icons are white; Slint colorizes them.
 pub fn start(panel: &Panel, popup: &Popup, settings: &Settings) {
-    let _ = panel.set_wifi_img(Image::from_rgba8(wifi_icon(0)));
-    let _ = panel.set_settings_img(Image::from_rgba8(gear_icon()));
-    let _ = panel.set_mouse_img(Image::from_rgba8(mouse_icon()));
-    let _ = panel.set_touch_img(Image::from_rgba8(touch_icon()));
-    let _ = popup.set_heading("WiFi".into());
-    let _ = popup.set_detail("Checking…".into());
+    panel.set_wifi_img(Image::from_rgba8(wifi_icon(0)));
+    panel.set_settings_img(Image::from_rgba8(gear_icon()));
+    panel.set_mouse_img(Image::from_rgba8(mouse_icon()));
+    panel.set_touch_img(Image::from_rgba8(touch_icon()));
+    popup.set_heading("WiFi".into());
+    popup.set_detail("Checking…".into());
     let weak_panel = panel.as_weak();
     let weak_popup = popup.as_weak();
     let weak_settings = settings.as_weak();

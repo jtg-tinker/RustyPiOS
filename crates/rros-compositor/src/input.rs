@@ -201,6 +201,7 @@ impl Rros {
                 let button_state = event.state();
 
                 if ButtonState::Pressed == button_state && !pointer.is_grabbed() {
+                    self.dismiss_popup_on_press(pointer.current_location());
                     self.focus_window_at(pointer.current_location(), serial);
                 }
 

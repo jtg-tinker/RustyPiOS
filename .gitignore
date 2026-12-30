@@ -3,6 +3,7 @@
 *.img
 *.img.xz
 .DS_Store
+__pycache__/
 
 # Private notes (never commit)
 PRIVATE-NOTES.md

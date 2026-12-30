@@ -32,8 +32,18 @@ const BANDS: usize = 18;
 
 #[derive(Debug)]
 pub enum VncEvent {
-    Pointer { x: i32, y: i32, mask: u8 },
-    Key { keysym: u32, down: bool },
+    Pointer {
+        x: i32,
+        y: i32,
+        mask: u8,
+    },
+    Key {
+        keysym: u32,
+        down: bool,
+    },
+    /// A client completed the handshake — wakes the loop so a fresh frame is
+    /// captured instead of the client seeing a stale published frame.
+    ClientConnected,
 }
 
 pub struct Frame {
@@ -155,6 +165,11 @@ fn handle_client(mut stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<
     header.extend_from_slice(b"RustyPiOS");
     stream.write_all(&header)?;
 
+    // Wake the compositor so render_kms captures a fresh frame for us.
+    let _ = shared.input_tx.send(VncEvent::ClientConnected);
+    let connect_seq = first.seq;
+    let connected_at = Instant::now();
+
     // --- main loop ----------------------------------------------------------
     let mut requested = Rect {
         x: 0,
@@ -171,11 +186,11 @@ fn handle_client(mut stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<
     loop {
         match read_byte(&mut stream)? {
             Some(0) => {
-                // SetPixelFormat: pad u8 + 16-byte pixfmt. We always send our
+                // SetPixelFormat: pad 3 + 16-byte pixfmt. We always send our
                 // native 32bpp; just warn if the client requested something else.
-                read_msg(&mut stream, &mut buf[..17])?;
+                read_msg(&mut stream, &mut buf[..19])?;
                 // pixfmt: bpp u8, depth u8, bigendian u8, truecolour u8, ...
-                if !warned_pixfmt && (buf[1] != 32 || buf[2] != 24 || buf[4] != 1) {
+                if !warned_pixfmt && (buf[3] != 32 || buf[4] != 24 || buf[6] != 1) {
                     tracing::warn!("vnc: client requested non-native pixel format");
                     warned_pixfmt = true;
                 }
@@ -187,6 +202,15 @@ fn handle_client(mut stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<
                 read_msg(&mut stream, &mut vec![0u8; n.saturating_mul(6)])?;
             }
             Some(2) => {
+                // SetEncodings: pad u8 + count u16 + count * 4-byte encodings.
+                read_msg(&mut stream, &mut buf[..3])?;
+                let n = u16::from_be_bytes([buf[1], buf[2]]) as usize;
+                read_msg(
+                    &mut stream,
+                    &mut vec![0u8; n.saturating_mul(4).min(1 << 16)],
+                )?;
+            }
+            Some(3) => {
                 // FramebufferUpdateRequest
                 read_msg(&mut stream, &mut buf[..9])?;
                 incremental = buf[0] != 0;
@@ -198,7 +222,7 @@ fn handle_client(mut stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<
                 };
                 update_wanted = true;
             }
-            Some(3) => {
+            Some(4) => {
                 // KeyEvent: down u8, pad 2, keysym u32
                 read_msg(&mut stream, &mut buf[..7])?;
                 let keysym = u32::from_be_bytes([buf[3], buf[4], buf[5], buf[6]]);
@@ -207,16 +231,16 @@ fn handle_client(mut stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<
                     down: buf[0] != 0,
                 });
             }
-            Some(4) => {
+            Some(5) => {
                 // PointerEvent: mask u8, pad u8, x u16, y u16
-                read_msg(&mut stream, &mut buf[..6])?;
+                read_msg(&mut stream, &mut buf[..5])?;
                 let _ = shared.input_tx.send(VncEvent::Pointer {
                     mask: buf[0],
-                    x: u16::from_be_bytes([buf[2], buf[3]]) as i32,
-                    y: u16::from_be_bytes([buf[4], buf[5]]) as i32,
+                    x: u16::from_be_bytes([buf[1], buf[2]]) as i32,
+                    y: u16::from_be_bytes([buf[3], buf[4]]) as i32,
                 });
             }
-            Some(5) => {
+            Some(6) => {
                 // ClientCutText: pad 3 + len u32 + text
                 read_msg(&mut stream, &mut buf[..7])?;
                 let n = u32::from_be_bytes([buf[3], buf[4], buf[5], buf[6]]) as usize;
@@ -225,9 +249,15 @@ fn handle_client(mut stream: TcpStream, shared: Arc<Shared>) -> std::io::Result<
             Some(_) => break, // unknown client message — drop the connection
             None => {
                 // Poll tick: push a frame if the client asked for one.
+                // A client's first update waits briefly for a frame published
+                // after connect — otherwise it would get whatever stale frame
+                // was last captured while nobody was connected.
                 if update_wanted
                     && let Some(frame) = shared.latest()
                     && (!incremental || last_sent.as_ref().map(|f| f.seq) != Some(frame.seq))
+                    && !(last_sent.is_none()
+                        && frame.seq <= connect_seq
+                        && connected_at.elapsed() < Duration::from_millis(1500))
                 {
                     if let Err(err) =
                         send_update(&mut stream, &frame, last_sent.as_deref(), requested)
@@ -368,6 +398,13 @@ impl Rros {
         }
         let time = self.start_time.elapsed().as_millis() as u32;
         match event {
+            VncEvent::ClientConnected => {
+                // Request a capture on the next render so the new client gets a
+                // fresh frame even while the desktop is idle.
+                if let Some(kms) = self.kms.as_mut() {
+                    kms.vnc_dirty = true;
+                }
+            }
             VncEvent::Pointer { x, y, mask } => {
                 let mut pos = Point::<f64, Logical>::from((x as f64, y as f64));
                 if let Some(geo) = self
@@ -401,6 +438,7 @@ impl Rros {
                         let state = if mask & bit != 0 {
                             if !pointer.is_grabbed() {
                                 let serial = SERIAL_COUNTER.next_serial();
+                                self.dismiss_popup_on_press(pos);
                                 self.focus_window_for_vnc(pos, serial);
                             }
                             ButtonState::Pressed

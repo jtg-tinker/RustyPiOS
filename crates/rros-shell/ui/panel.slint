@@ -4,10 +4,14 @@ export { Popup } from "popup.slint";
 export { Settings } from "settings.slint";
 
 export struct TaskItem {
-    id: int,
-    title: string,
+    icon: image,
+    // Fallback glyphs are white and need the panel-text tint; real icons
+    // pass tint=false and an ignored transparent colorize.
+    tint: bool,
     focused: bool,
     minimized: bool,
+    running: bool,
+    count: int,
 }
 
 component PanelButton inherits Rectangle {
@@ -20,7 +24,7 @@ component PanelButton inherits Rectangle {
     callback clicked;
     width: max(root.panel-height, min(txt.preferred-width, root.max-label-width) + 2 * Theme.spacing);
     border-radius: Theme.radius;
-    background: ta.pressed ? Theme.surface-hover.darker(10%) : ta.has-hover || root.active ? Theme.surface-hover : transparent;
+    background: ta.pressed ? Theme.surface-hover.darker(10%) : root.active ? Theme.surface-hover : transparent;
     txt := Text {
         x: Theme.spacing;
         width: parent.width - 2 * Theme.spacing;
@@ -44,6 +48,47 @@ component PanelButton inherits Rectangle {
     }
 }
 
+component TaskButton inherits Rectangle {
+    in property <TaskItem> task;
+    in property <length> panel-height;
+    in property <length> icon-size;
+    callback clicked;
+    callback menu(length);
+    width: root.panel-height - 4px;
+    height: root.panel-height - 8px;
+    border-radius: Theme.radius;
+    // No has-hover background: pointer motion must not trigger repaints.
+    background: ta.pressed ? Theme.surface-hover.darker(10%) : root.task.focused ? Theme.surface-hover : transparent;
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 - 2px;
+        width: root.icon-size;
+        height: root.icon-size;
+        source: root.task.icon;
+        colorize: root.task.tint ? Theme.panel-text : transparent;
+        opacity: root.task.minimized ? 0.5 : 1;
+        image-fit: contain;
+    }
+    // Running indicator: a bar under the icon, wider per window (cap 3).
+    Rectangle {
+        visible: root.task.running;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 4px;
+        height: 3px;
+        width: min(root.task.count, 3) * 6px;
+        border-radius: 1.5px;
+        background: root.task.focused ? Theme.accent : Theme.text-muted;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                root.menu(root.absolute-position.x + root.width / 2);
+            }
+        }
+    }
+}
+
 component TrayButton inherits Rectangle {
     in property <image> icon;
     in property <string> label: "";
@@ -55,7 +100,7 @@ component TrayButton inherits Rectangle {
     width: root.label == "" ? root.panel-height : max(root.panel-height, tray-label.preferred-width + root.icon-size + 3 * Theme.spacing);
     height: root.panel-height - 8px;
     border-radius: Theme.radius;
-    background: ta.pressed ? Theme.surface-hover.darker(10%) : ta.has-hover || root.active ? Theme.surface-hover : transparent;
+    background: ta.pressed ? Theme.surface-hover.darker(10%) : root.active ? Theme.surface-hover : transparent;
     HorizontalLayout {
         alignment: center;
         padding-left: root.label == "" ? 0px : Theme.spacing;
@@ -111,10 +156,13 @@ export component Panel inherits Window {
     out property <length> icon-size: Theme.icon-size > root.panel-height - 16px ? root.panel-height - 16px : Theme.icon-size;
     callback launcher-clicked;
     callback task-clicked(int);
+    callback task-menu(int, length);
     callback wifi-clicked;
     callback volume-clicked;
     callback settings-clicked;
     callback dark-changed(bool);
+    // Press on a panel area not owned by a button — the shell closes the popup.
+    callback dismiss;
 
     title: "rros-panel";
     no-frame: true;
@@ -134,16 +182,21 @@ export component Panel inherits Window {
             clicked => { root.launcher-clicked(); }
         }
         Rectangle { width: 1px; background: Theme.surface-hover; }
-        for task in root.tasks: PanelButton {
-            label: task.title;
-            active: task.focused;
-            dimmed: task.minimized;
-            max-label-width: 220px;
+        for task[index] in root.tasks: TaskButton {
+            task: task;
             panel-height: root.panel-height;
-            text-scale: root.taskbar-text-scale;
-            clicked => { root.task-clicked(task.id); }
+            icon-size: root.icon-size;
+            clicked => { root.task-clicked(index); }
+            menu(x) => { root.task-menu(index, x); }
         }
-        Rectangle { horizontal-stretch: 1; }
+        Rectangle {
+            horizontal-stretch: 1;
+            TouchArea {
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down { root.dismiss(); }
+                }
+            }
+        }
         TrayButton {
             icon: root.wifi-img;
             active: root.wifi-open;

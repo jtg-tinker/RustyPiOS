@@ -22,15 +22,15 @@ pub fn speaker_icon(level: u8, muted: bool) -> slint::SharedPixelBuffer<slint::R
     const S: u32 = 24;
     wifi::icon(S, move |x, y| {
         // Speaker body: small rect + flared cone.
-        let body = (x >= 3.5 && x <= 8.0 && y >= 9.0 && y <= 15.0)
-            || triangle(x, y, 8.0, 12.0, 13.5, 6.5, 13.5, 17.5);
+        let body = ((3.5..=8.0).contains(&x) && (9.0..=15.0).contains(&y))
+            || triangle(x, y, (8.0, 12.0), (13.5, 6.5), (13.5, 17.5));
         if body {
             return true;
         }
         if muted {
             // Diagonal slash.
             let t = (y - 4.0) / 16.0; // 0..1 along the slash
-            return (x - (4.0 + 16.0 * t)).abs() <= 1.1 && y >= 4.0 && y <= 20.0;
+            return (x - (4.0 + 16.0 * t)).abs() <= 1.1 && (4.0..=20.0).contains(&y);
         }
         // Sound arcs: annulus sectors centered on the cone mouth (14, 12),
         // opening to the right. `level` 0-100 → 0-2 arcs.
@@ -59,14 +59,14 @@ pub fn speaker_icon(level: u8, muted: bool) -> slint::SharedPixelBuffer<slint::R
     })
 }
 
-fn triangle(x: f64, y: f64, x0: f64, y0: f64, x1: f64, y1: f64, x2: f64, y2: f64) -> bool {
+fn triangle(x: f64, y: f64, a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> bool {
     // Half-plane test for a filled triangle.
-    let sign = |px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64| {
-        (px - bx) * (ay - by) - (ax - bx) * (py - by)
+    let sign = |p: (f64, f64), a: (f64, f64), b: (f64, f64)| {
+        (p.0 - b.0) * (a.1 - b.1) - (a.0 - b.0) * (p.1 - b.1)
     };
-    let d1 = sign(x, y, x0, y0, x1, y1);
-    let d2 = sign(x, y, x1, y1, x2, y2);
-    let d3 = sign(x, y, x2, y2, x0, y0);
+    let d1 = sign((x, y), a, b);
+    let d2 = sign((x, y), b, c);
+    let d3 = sign((x, y), c, a);
     let neg = d1 < 0.0 || d2 < 0.0 || d3 < 0.0;
     let pos = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
     !(neg && pos)
@@ -135,7 +135,7 @@ pub fn set_default_sink(name: &str) {
 
 /// Poll every 2 s and push status to the panel + popup.
 pub fn start(panel: &Panel, popup: &Popup) {
-    let _ = panel.set_volume_img(Image::from_rgba8(speaker_icon(0, false)));
+    panel.set_volume_img(Image::from_rgba8(speaker_icon(0, false)));
     let weak_panel = panel.as_weak();
     let weak_popup = popup.as_weak();
     thread::spawn(move || {

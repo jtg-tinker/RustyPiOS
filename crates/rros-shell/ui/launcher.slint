@@ -10,6 +10,7 @@ export struct AppEntry {
 component AppTile inherits Rectangle {
     in property <AppEntry> app;
     callback clicked;
+    callback menu(length, length);
     border-radius: Theme.radius * 1.5;
     background: ta.pressed ? #ffffff30 : ta.has-hover ? #ffffff1c : transparent;
 
@@ -54,15 +55,27 @@ component AppTile inherits Rectangle {
     }
     ta := TouchArea {
         clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                root.menu(root.absolute-position.x + root.width / 2, root.absolute-position.y);
+            }
+        }
     }
 }
 
 export component Launcher inherits Window {
     in property <[AppEntry]> apps;
     in-out property <string> query;
+    // Right-click pin menu: index < 0 hides it; Rust sets the rest.
+    in-out property <int> menu-index: -1;
+    in property <bool> menu-pinned;
+    in property <length> menu-x;
+    in property <length> menu-y;
     callback launch(int);
     callback dismiss();
     callback query-edited(string);
+    callback pin-menu(int, length, length);
+    callback pin-toggled(int);
 
     title: "rros-launcher";
     no-frame: true;
@@ -139,7 +152,39 @@ export component Launcher inherits Window {
                     x: (root.width - root.columns * root.cell) / 2 + mod(index, root.columns) * root.cell + 4px;
                     y: floor(index / root.columns) * root.cell + 4px;
                     clicked => { root.launch(index); }
+                    menu(x, y) => { root.pin-menu(index, x, y); }
                 }
+            }
+        }
+    }
+
+    // Pin menu overlay: declared last so it sits above the grid.
+    if root.menu-index >= 0: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        TouchArea {
+            clicked => { root.menu-index = -1; }
+        }
+        Rectangle {
+            x: min(root.menu-x, root.width - 180px);
+            y: min(root.menu-y, root.height - 48px);
+            width: 172px;
+            height: 40px;
+            border-radius: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.surface-hover;
+            Text {
+                text: root.menu-pinned ? "Unpin from taskbar" : "Pin to taskbar";
+                color: pin-ta.has-hover ? Theme.accent : Theme.text;
+                font-size: Theme.font-size;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            pin-ta := TouchArea {
+                clicked => { root.pin-toggled(root.menu-index); root.menu-index = -1; }
             }
         }
     }

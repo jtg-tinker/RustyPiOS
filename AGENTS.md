@@ -11,7 +11,7 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
   libseat, `--kms`). KMS backend drives one output (first connected connector) for now
 - `crates/rros-shell` - taskbar/launcher/OSK (Slint)
 - `crates/rros-ipc` - line protocol between compositor and shell over `$XDG_RUNTIME_DIR/rros-<WAYLAND_DISPLAY>.sock`
-  (window list snapshots out, `activate`/`toggle`/`close <id>` in). Has unit tests
+  (window list snapshots out, `activate`/`toggle`/`minimize`/`close <id>` and `popup-x <px>` in). Has unit tests
 - `crates/rros-theme` - shared `ui/theme.slint` (dark/light, mouse/touch metrics); other crates
   add `rros_theme::UI_DIR` to their slint-build include paths
 - `image/` - OS image build: `packages.txt` (bundled packages), `inner-build.sh` (chroot customization,
@@ -46,6 +46,8 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
   `tools/deploy.sh` (`RROS_PI`, `RROS_SSH_KEY`), passwordless sudo, ssh enabled.
 - Iterate on it: `tools/build.sh && tools/deploy.sh` → binaries land in /usr/local/bin and
   `rros-session.service` restarts (Ctrl+Alt+Backspace also respawns it via Restart=on-failure).
+  TODO: wire up SSH key auth (or fold the SSH_ASKPASS helper) into deploy.sh — the test Pi's
+  account currently authenticates by password, so deploys need an askpass helper.
 - Perf notes: CPU governor is pinned to `performance` (tmpfiles.d rros-cpu.conf — Pi3B idled at
   600 MHz under ondemand, doubling launch latency). earlyoom guards the 1 GB RAM. The compositor
   render loop backs off to ~4 Hz when idle (was a fixed 60 Hz timer; `last_damage` tracks damage
@@ -57,6 +59,17 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
   and only runs on damage or a new client, ~3 fps max (VNC_MIN_INTERVAL 300ms). Pixels are
   R,G,B,A memory order (declared shifts 0/8/16 in ServerInit). Works with macOS Screen Sharing
   (`open vnc://<pi-host>:5900`). Remote pointer/key input injects via the seat.
+  Client-to-server messages use standard RFB numbering (2=SetEncodings, 3=FramebufferUpdateRequest,
+  4=KeyEvent, 5=PointerEvent, 6=ClientCutText; SetPixelFormat is 3 pad + 16-byte pixfmt) — an early
+  version used shifted numbering that only tools/pi-bench.py spoke.
+  IMPORTANT for testing: captures only happen while a client is connected. pi-bench.py connects
+  per command and disconnects, so between commands the published frame goes stale — `screenshot`
+  used to return an old buffer and misreport what was on the physical screen. Fix: `vnc_dirty`
+  marks frames skipped by the throttle and forces one render+capture on the next quiet tick; a
+  client connect sends `VncEvent::ClientConnected` through input_tx (wakes the loop, marks dirty,
+  forces a capture); and a client's first FramebufferUpdateRequest waits ~600ms for a frame whose
+  seq postdates its connect. Verify on the physical display (pi-run-kms.sh screenshot or eyes)
+  before trusting "nothing changed" from a VNC shot.
 - Flashing the image: Raspberry Pi Imager or `dd` in Terminal both work; raw SD-card
   writes may require Full Disk Access on macOS.
 
@@ -83,6 +96,28 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
   user only) — the same rule `rros-cc-update/install.sh` writes on live systems.
 - Launcher reads `.desktop` files (skips NoDisplay/Hidden/OnlyShowIn) and PNG icons only (no SVG renderer, to
   save memory). `rros-shell --open-launcher` opens it on start, used for screenshot tests.
+- Taskbar entries are icon-only, grouped by app (one icon per app, indicator bar under running apps). Right-click
+  opens the shared popup in mode 2 (Maximize/Unmaximize + Minimize/Restore + Close + Pin/Unpin); the launcher
+  offers Pin/Unpin the same way. Pins persist as `taskbar_pins` (comma-separated desktop IDs) in `settings.conf`;
+  pinned-not-running apps stay as launchable icons. `taskbar_fallback_icon` (0-4: window/terminal/globe/document/gear,
+  drawn in `crates/rros-shell/src/icons.rs`) is the icon for app IDs matching no .desktop file; apps are matched
+  against a shared `AppIndex` (built on a background thread at shell start, also used by the launcher) by desktop ID,
+  case-insensitive ID, then `StartupWMClass`. In-place edits to a `.desktop` file need a shell restart; the index
+  only watches directory mtimes.
+- Perf rules the shell relies on: `role()` must stay allocation-free (it runs per commit/frame/input event);
+  `publish_windows` early-exits on an unchanged window hash before building the list; the shell ignores window-list
+  updates where only titles changed (icon taskbar doesn't use them); the taskbar model is a persistent
+  `VecModel<TaskItem>` updated with `set_row_data`; `Image::load_from_path` already goes through Slint's icon
+  cache, so don't add a second one. The popup's position is set with `popup-x <px>` (centre x, output pixels —
+  assumes panel scale factor 1; -1 = default right edge, -2 = park off-screen).
+- The shared popup is never `hide()`n — that destroys the Wayland surface and costs ~2 s to recreate on the
+  Pi 3B. Instead `popup-x -2` parks it (compositor maps it off-screen at `y = -(h+200)`; it stays in
+  `space.elements` so commits still reach `arrange_toplevel`), and re-shows are instant. Outside-dismiss has two
+  halves: the compositor sends a `D` line over the IPC socket when a press lands on an app surface or bare
+  desktop (shell surfaces are excluded — clicks there are the shell's own business), and a background TouchArea
+  in `panel.slint` covers the empty stretch so presses on the panel's own dead space close it too. Both end in
+  the shell's `close_popup`. Keep `RefCell` borrows out of `if let` scrutinees that call `rebuild_tasks` —
+  a held `borrow()` + `borrow_mut()` panics and kills the shell (looked like "the taskbar was deleted").
 - IPC can be exercised on the Pi with `tools/pi-ipc-test.py` while the compositor runs.
 - Shell windows use Slint `no-frame: true`; ordinary apps draw their own title bars (no xdg-decoration yet).
 - Wallpaper is a gradient drawn by the compositor from a 1x256 texture (`render.rs`), not a client surface, to

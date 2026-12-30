@@ -48,6 +48,9 @@ const IDLE_RECHECK: Duration = Duration::from_millis(16);
 const IDLE_IDLE: Duration = Duration::from_millis(250);
 const VNC_MIN_INTERVAL: Duration = Duration::from_millis(300);
 
+/// `render_kms`'s result: whether a frame was queued, plus the VNC pixel copy.
+type RenderOutcome = Result<(bool, Option<(u32, u32, Vec<u8>)>), Box<dyn Error>>;
+
 pub struct Kms {
     pub session: LibSeatSession,
     drm: DrmDevice,
@@ -62,6 +65,9 @@ pub struct Kms {
     timer_armed: bool,
     vnc_last_capture: Instant,
     vnc_seen_clients: usize,
+    /// A rendered frame skipped VNC capture (throttle); clients hold a stale
+    /// frame until the next damage — force a capture once the throttle clears.
+    pub(crate) vnc_dirty: bool,
     pub(crate) last_damage: Instant,
 }
 
@@ -180,6 +186,7 @@ pub fn init_kms(
         timer_armed: false,
         vnc_last_capture: Instant::now(),
         vnc_seen_clients: 0,
+        vnc_dirty: false,
         last_damage: Instant::now(),
     });
 
@@ -282,7 +289,7 @@ impl Rros {
                         pointer_location - Point::from((hot_x as f64, hot_y as f64)),
                     )
                 });
-        let queued = (|| -> Result<(bool, Option<(u32, u32, Vec<u8>)>), Box<dyn Error>> {
+        let queued = (|| -> RenderOutcome {
             let (mut dmabuf, age) = kms.surface.next_buffer()?;
             let elements = output_elements(
                 &mut kms.renderer,
@@ -299,10 +306,23 @@ impl Rros {
                 .damage_tracker
                 .damage_output(age as usize, &elements)
                 .map(|(damage, _)| damage.is_some())?;
+            let vnc_on = self.vnc.as_ref().is_some_and(|v| v.enabled());
+            let vnc_clients = self.vnc.as_ref().map(|v| v.client_count()).unwrap_or(0);
+            let new_client = vnc_clients > kms.vnc_seen_clients;
+            kms.vnc_seen_clients = vnc_clients;
             if !has_damage {
                 // Nothing queued, but the buffer still holds the last frame —
                 // publish it so idle desktops stay visible over VNC.
-                return Ok((false, None));
+                // If a rendered frame skipped capture under the throttle — or a
+                // client just connected — draw once more so clients converge on
+                // a fresh frame instead of staying stale until the next damage.
+                if !(vnc_on
+                    && vnc_clients > 0
+                    && (kms.vnc_dirty || new_client)
+                    && kms.vnc_last_capture.elapsed() >= VNC_MIN_INTERVAL)
+                {
+                    return Ok((false, None));
+                }
             }
             let output_size = kms
                 .output
@@ -325,10 +345,6 @@ impl Rros {
             // buffer will be queued — an unqueued spare buffer does not
             // necessarily hold the displayed image, so capturing it can
             // publish garbage.
-            let vnc_on = self.vnc.as_ref().is_some_and(|v| v.enabled());
-            let vnc_clients = self.vnc.as_ref().map(|v| v.client_count()).unwrap_or(0);
-            let new_client = vnc_clients > kms.vnc_seen_clients;
-            kms.vnc_seen_clients = vnc_clients;
             let vnc_copy = if vnc_on
                 && vnc_clients > 0
                 && (new_client || kms.vnc_last_capture.elapsed() >= VNC_MIN_INTERVAL)
@@ -367,6 +383,10 @@ impl Rros {
             // pixels on screen during window moves; send no clips so every
             // flip updates the whole framebuffer.
             kms.surface.queue_buffer(Some(sync), None, ())?;
+            // A frame that rendered but wasn't captured leaves VNC stale.
+            if vnc_on && vnc_clients > 0 {
+                kms.vnc_dirty = vnc_copy.is_none();
+            }
             Ok((true, vnc_copy))
         })();
 

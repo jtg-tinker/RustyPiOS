@@ -141,6 +141,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     event_loop.run(None, &mut data, move |data| {
         data.state.publish_windows();
         let _ = data.display_handle.flush_clients();
+        // Client commits only wake the loop; nothing else renders them until
+        // the next vblank/idle tick, so a shell popup could sit unseen for
+        // seconds. render_kms is a no-op when a frame is pending or there's
+        // no damage.
+        data.state.render_kms();
     })?;
 
     Ok(())

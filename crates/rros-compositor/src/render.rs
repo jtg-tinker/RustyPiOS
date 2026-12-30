@@ -112,7 +112,7 @@ pub fn logo_buffer() -> Option<(MemoryRenderBuffer, i32, i32)> {
     }
     let rgba = &buf[..info.buffer_size()];
     let mut pixels = Vec::with_capacity(rgba.len());
-    for px in rgba.chunks_exact(4) {
+    for px in rgba.as_chunks::<4>().0 {
         // PNG is R,G,B,A; Argb8888 fourcc wants B,G,R,A in memory.
         pixels.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
     }

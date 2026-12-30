@@ -94,6 +94,11 @@ pub struct Rros {
     pub minimized: Vec<(Window, Point<i32, Logical>)>,
     pub ipc_clients: Vec<std::os::unix::net::UnixStream>,
     pub last_snapshot: String,
+    pub last_window_hash: u64,
+    pub popup_anchor_x: Option<i32>,
+    /// Parked = unmapped but kept alive so the shell's popup re-opens instantly
+    /// (window show/hide recreates the Wayland surface, a ~2 s round trip).
+    pub popup_parked: bool,
     pub wallpaper_id: u8,
     pub focus_follows_mouse: bool,
     pub vnc_enabled: bool,
@@ -173,6 +178,9 @@ impl Rros {
             minimized: Vec::new(),
             ipc_clients: Vec::new(),
             last_snapshot: rros_ipc::encode_windows(&[]),
+            last_window_hash: 0,
+            popup_anchor_x: None,
+            popup_parked: false,
             wallpaper_id: settings.wallpaper,
             focus_follows_mouse: settings.focus_follows_mouse,
             vnc_enabled: settings.vnc_enabled,

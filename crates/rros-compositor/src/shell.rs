@@ -1,3 +1,5 @@
+use std::io::Write;
+
 use smithay::{
     desktop::Window,
     reexports::{
@@ -34,19 +36,26 @@ pub fn window_id(window: &Window) -> u64 {
     window.user_data().get::<WindowId>().map_or(0, |id| id.0)
 }
 
-pub fn toplevel_info(surface: &WlSurface) -> (String, String) {
+/// Calls `f` with the toplevel's app ID and title, borrowed in place. `role`
+/// runs per commit, per frame and per input event, so it must not allocate.
+pub fn with_toplevel_info<T>(surface: &WlSurface, f: impl FnOnce(&str, &str) -> T) -> T {
     with_states(surface, |states| {
-        states
-            .data_map
-            .get::<XdgToplevelSurfaceData>()
-            .map(|data| {
+        match states.data_map.get::<XdgToplevelSurfaceData>() {
+            Some(data) => {
                 let data = data.lock().unwrap();
-                (
-                    data.app_id.clone().unwrap_or_default(),
-                    data.title.clone().unwrap_or_default(),
+                f(
+                    data.app_id.as_deref().unwrap_or_default(),
+                    data.title.as_deref().unwrap_or_default(),
                 )
-            })
-            .unwrap_or_default()
+            }
+            None => f("", ""),
+        }
+    })
+}
+
+pub fn toplevel_info(surface: &WlSurface) -> (String, String) {
+    with_toplevel_info(surface, |app_id, title| {
+        (app_id.to_string(), title.to_string())
     })
 }
 
@@ -54,12 +63,17 @@ pub fn role(window: &Window) -> Role {
     let Some(toplevel) = window.toplevel() else {
         return Role::App;
     };
-    match toplevel_info(toplevel.wl_surface()) {
-        (app_id, title) if app_id == SHELL_APP_ID && title == "rros-panel" => Role::Panel,
-        (app_id, title) if app_id == SHELL_APP_ID && title == "rros-launcher" => Role::Launcher,
-        (app_id, title) if app_id == SHELL_APP_ID && title == "rros-popup" => Role::Popup,
-        _ => Role::App,
-    }
+    with_toplevel_info(toplevel.wl_surface(), |app_id, title| {
+        if app_id != SHELL_APP_ID {
+            return Role::App;
+        }
+        match title {
+            "rros-panel" => Role::Panel,
+            "rros-launcher" => Role::Launcher,
+            "rros-popup" => Role::Popup,
+            _ => Role::App,
+        }
+    })
 }
 
 pub fn is_panel(window: &Window) -> bool {
@@ -99,6 +113,38 @@ impl Rros {
             if let Some(window) = self.find_role(wanted) {
                 self.space.raise_element(&window, false);
             }
+        }
+    }
+
+    /// Moves the shell popup to a new anchor (`None` = right edge).
+    pub fn set_popup_anchor(&mut self, x: Option<i32>) {
+        self.popup_anchor_x = x;
+        if let Some(popup) = self.find_role(Role::Popup) {
+            self.arrange_toplevel(&popup, false);
+        }
+    }
+
+    /// Parks/unparks the shell popup (unmap without destroying its surface).
+    pub fn park_popup(&mut self, parked: bool) {
+        self.popup_parked = parked;
+        if let Some(popup) = self.find_role(Role::Popup) {
+            self.arrange_toplevel(&popup, false);
+        }
+    }
+
+    /// A press that lands on an app surface or the bare desktop while the
+    /// shell popup is open dismisses it — the popup never sees the press, so
+    /// the shell is told over IPC (`D` line) to close it. Presses on shell
+    /// surfaces (panel, launcher, the popup itself) are the shell's own
+    /// business: the panel handles its empty areas itself.
+    pub fn dismiss_popup_on_press(&mut self, pos: Point<f64, Logical>) {
+        if self.popup_parked || self.find_role(Role::Popup).is_none() {
+            return;
+        }
+        let hit = self.space.element_under(pos).map(|(w, _)| role(w));
+        if matches!(hit, None | Some(Role::App)) {
+            self.ipc_clients
+                .retain_mut(|client| client.write_all(b"D\n").is_ok());
         }
     }
 
@@ -171,20 +217,33 @@ impl Rros {
                 }
             }
             Role::Popup => {
-                // Anchored just above the panel's right edge; size comes from the client.
-                if window.geometry().size.w > 0 {
+                // Just above the panel: centred on the shell's anchor if it set one,
+                // else at the right edge. Size comes from the client.
+                // Parked = moved off-screen, NOT unmapped: the surface stays in
+                // space.elements so its commits still reach arrange_toplevel.
+                if self.popup_parked {
+                    let loc = output.loc + Point::from((0, -(window.geometry().size.h + 200)));
+                    if self.space.element_location(window) != Some(loc) {
+                        self.space.map_element(window.clone(), loc, false);
+                    }
+                } else if window.geometry().size.w > 0 {
                     let panel_h = self
                         .find_role(Role::Panel)
                         .map(|p| p.geometry().size.h)
                         .unwrap_or(DEFAULT_PANEL_HEIGHT);
+                    let width = window.geometry().size.w;
+                    let x = match self.popup_anchor_x {
+                        Some(centre) => (centre - width / 2).min(output.size.w - width - 4).max(4),
+                        None => output.size.w - width - 8,
+                    };
                     let loc = output.loc
-                        + Point::from((
-                            output.size.w - window.geometry().size.w - 8,
-                            output.size.h - panel_h - window.geometry().size.h - 4,
-                        ));
+                        + Point::from((x, output.size.h - panel_h - window.geometry().size.h - 4));
                     if self.space.element_location(window) != Some(loc) {
                         self.space.map_element(window.clone(), loc, false);
                     }
+                    // map_element repositions but does not re-raise a mapped
+                    // element: keep the popup above the launcher and apps.
+                    self.space.raise_element(window, false);
                 }
             }
         }
