@@ -9,6 +9,10 @@ export global Theme {
     out property <brush> text-muted: dark ? #a0a0aa : #60606a;
     out property <brush> panel-text: dark ? #a9c1e8 : #3a5a9c;
     in-out property <brush> accent: #e95420;
+    // Soft-3D taskbar edges: top highlight + outline shadow. Solid colors
+    // only — no gradients or drop-shadows, so they cost nothing per frame.
+    out property <brush> bevel-hi: surface-hover.brighter(15%);
+    out property <brush> bevel-lo: surface-hover.darker(20%);
 
     out property <length> panel-height: touch ? 64px : 48px;
     out property <length> icon-size: touch ? 48px : 32px;

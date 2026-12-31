@@ -62,6 +62,7 @@ export component SettingsWindow inherits Window {
     in property <int> taskbar-height-index: 0;
     in property <int> taskbar-text-index: 2;
     in property <int> taskbar-fallback-index: 0;
+    in property <int> taskbar-style-index: 0;
     in property <bool> focus-follows-mouse: false;
     in-out property <int> wallpaper-count: 5;
 
@@ -113,6 +114,7 @@ export component SettingsWindow inherits Window {
     callback set-taskbar-height-index(int);
     callback set-taskbar-text-index(int);
     callback set-taskbar-fallback-index(int);
+    callback set-taskbar-style-index(int);
     callback set-dark(bool);
     callback set-focus-follows-mouse(bool);
     callback set-vnc(bool);
@@ -316,7 +318,7 @@ export component SettingsWindow inherits Window {
                     }
 
                     Card {
-                        height: 172px;
+                        height: 224px;
                         VerticalLayout {
                             SettingRow {
                                 label: "Taskbar height";
@@ -353,6 +355,19 @@ export component SettingsWindow inherits Window {
                                     current-index: root.taskbar-fallback-index;
                                     selected(v) => {
                                         root.set-taskbar-fallback-index(self.current-index);
+                                    }
+                                }
+                            }
+                            Divider {}
+                            SettingRow {
+                                label: "Taskbar style";
+                                description: "Flat or raised 3D buttons";
+                                ComboBox {
+                                    width: 170px;
+                                    model: ["Flat", "Raised 3D"];
+                                    current-index: root.taskbar-style-index;
+                                    selected(v) => {
+                                        root.set-taskbar-style-index(self.current-index);
                                     }
                                 }
                             }

@@ -21,10 +21,15 @@ component PanelButton inherits Rectangle {
     in property <length> max-label-width: 400px;
     in property <length> panel-height;
     in property <float> text-scale;
+    in property <bool> bevel;
+    // Start button: keep a face even when inactive so it reads as a button.
+    in property <bool> strong;
     callback clicked;
     width: max(root.panel-height, min(txt.preferred-width, root.max-label-width) + 2 * Theme.spacing);
     border-radius: Theme.radius;
-    background: ta.pressed ? Theme.surface-hover.darker(10%) : root.active ? Theme.surface-hover : transparent;
+    border-width: root.bevel ? 1px : 0px;
+    border-color: Theme.bevel-lo;
+    background: ta.pressed ? Theme.surface-hover.darker(15%) : root.active || root.bevel || root.strong ? Theme.surface-hover : transparent;
     txt := Text {
         x: Theme.spacing;
         width: parent.width - 2 * Theme.spacing;
@@ -34,6 +39,15 @@ component PanelButton inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
+    }
+    // Soft-3D top highlight; hidden while pressed so the button looks sunken.
+    Rectangle {
+        visible: root.bevel && !ta.pressed;
+        x: Theme.radius;
+        y: 1px;
+        width: parent.width - 2 * Theme.radius;
+        height: 1px;
+        background: Theme.bevel-hi;
     }
     Rectangle {
         visible: root.active;
@@ -52,13 +66,16 @@ component TaskButton inherits Rectangle {
     in property <TaskItem> task;
     in property <length> panel-height;
     in property <length> icon-size;
+    in property <bool> bevel;
     callback clicked;
     callback menu(length);
     width: root.panel-height - 4px;
     height: root.panel-height - 8px;
     border-radius: Theme.radius;
+    border-width: root.bevel ? 1px : 0px;
+    border-color: Theme.bevel-lo;
     // No has-hover background: pointer motion must not trigger repaints.
-    background: ta.pressed ? Theme.surface-hover.darker(10%) : root.task.focused ? Theme.surface-hover : transparent;
+    background: ta.pressed ? Theme.surface-hover.darker(15%) : root.task.focused || root.bevel ? Theme.surface-hover : transparent;
     Image {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2 - 2px;
@@ -79,6 +96,14 @@ component TaskButton inherits Rectangle {
         border-radius: 1.5px;
         background: root.task.focused ? Theme.accent : Theme.text-muted;
     }
+    Rectangle {
+        visible: root.bevel && !ta.pressed;
+        x: Theme.radius;
+        y: 1px;
+        width: parent.width - 2 * Theme.radius;
+        height: 1px;
+        background: Theme.bevel-hi;
+    }
     ta := TouchArea {
         clicked => { root.clicked(); }
         pointer-event(event) => {
@@ -96,11 +121,22 @@ component TrayButton inherits Rectangle {
     in property <length> panel-height;
     in property <length> icon-size;
     in property <float> text-scale;
+    in property <bool> bevel;
     callback clicked;
     width: root.label == "" ? root.panel-height : max(root.panel-height, tray-label.preferred-width + root.icon-size + 3 * Theme.spacing);
     height: root.panel-height - 8px;
     border-radius: Theme.radius;
-    background: ta.pressed ? Theme.surface-hover.darker(10%) : root.active ? Theme.surface-hover : transparent;
+    border-width: root.bevel ? 1px : 0px;
+    border-color: Theme.bevel-lo;
+    background: ta.pressed ? Theme.surface-hover.darker(15%) : root.active || root.bevel ? Theme.surface-hover : transparent;
+    Rectangle {
+        visible: root.bevel && !ta.pressed;
+        x: Theme.radius;
+        y: 1px;
+        width: parent.width - 2 * Theme.radius;
+        height: 1px;
+        background: Theme.bevel-hi;
+    }
     HorizontalLayout {
         alignment: center;
         padding-left: root.label == "" ? 0px : Theme.spacing;
@@ -152,6 +188,9 @@ export component Panel inherits Window {
     in-out property <bool> touch <=> Theme.touch;
     in-out property <length> taskbar-height: 0px;
     in-out property <float> taskbar-text-scale: 1.0;
+    // 0 flat, 1 raised 3D (soft bevel edges on the bar and its buttons).
+    in property <int> taskbar-style: 0;
+    property <bool> bevel: root.taskbar-style == 1;
     out property <length> panel-height: root.taskbar-height > 0px ? root.taskbar-height : Theme.panel-height;
     out property <length> icon-size: Theme.icon-size > root.panel-height - 16px ? root.panel-height - 16px : Theme.icon-size;
     callback launcher-clicked;
@@ -171,12 +210,24 @@ export component Panel inherits Window {
     background: Theme.surface;
     default-font-size: Theme.font-size * root.taskbar-text-scale;
 
+    // Raised edge strip across the top of the bar (3D mode only).
+    Rectangle {
+        visible: root.bevel;
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 1px;
+        background: Theme.bevel-hi;
+    }
+
     HorizontalLayout {
         padding: 4px;
         spacing: Theme.spacing;
         PanelButton {
             label: "Apps";
             active: root.launcher-open;
+            strong: root.bevel;
+            bevel: root.bevel;
             panel-height: root.panel-height;
             text-scale: root.taskbar-text-scale;
             clicked => { root.launcher-clicked(); }
@@ -184,6 +235,7 @@ export component Panel inherits Window {
         Rectangle { width: 1px; background: Theme.surface-hover; }
         for task[index] in root.tasks: TaskButton {
             task: task;
+            bevel: root.bevel;
             panel-height: root.panel-height;
             icon-size: root.icon-size;
             clicked => { root.task-clicked(index); }
@@ -200,6 +252,7 @@ export component Panel inherits Window {
         TrayButton {
             icon: root.wifi-img;
             active: root.wifi-open;
+            bevel: root.bevel;
             panel-height: root.panel-height;
             icon-size: root.icon-size;
             text-scale: root.taskbar-text-scale;
@@ -209,6 +262,7 @@ export component Panel inherits Window {
             icon: root.volume-img;
             label: root.volume-label;
             active: root.volume-open;
+            bevel: root.bevel;
             panel-height: root.panel-height;
             icon-size: root.icon-size;
             text-scale: root.taskbar-text-scale;
@@ -217,6 +271,7 @@ export component Panel inherits Window {
         TrayButton {
             icon: root.settings-img;
             active: false;
+            bevel: root.bevel;
             panel-height: root.panel-height;
             icon-size: root.icon-size;
             text-scale: root.taskbar-text-scale;
@@ -224,6 +279,7 @@ export component Panel inherits Window {
         }
         PanelButton {
             label: root.dark ? "Light" : "Dark";
+            bevel: root.bevel;
             panel-height: root.panel-height;
             text-scale: root.taskbar-text-scale;
             clicked => { root.dark = !root.dark; root.dark-changed(root.dark); }
@@ -232,7 +288,9 @@ export component Panel inherits Window {
             width: root.panel-height;
             height: root.panel-height - 8px;
             border-radius: Theme.radius;
-            background: mt.pressed ? Theme.surface-hover.darker(10%) : mt.has-hover ? Theme.surface-hover : transparent;
+            border-width: root.bevel ? 1px : 0px;
+            border-color: Theme.bevel-lo;
+            background: mt.pressed ? Theme.surface-hover.darker(15%) : mt.has-hover || root.bevel ? Theme.surface-hover : transparent;
             Image {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
@@ -240,6 +298,14 @@ export component Panel inherits Window {
                 height: root.icon-size;
                 source: root.touch ? root.touch-img : root.mouse-img;
                 colorize: Theme.panel-text;
+            }
+            Rectangle {
+                visible: root.bevel && !mt.pressed;
+                x: Theme.radius;
+                y: 1px;
+                width: parent.width - 2 * Theme.radius;
+                height: 1px;
+                background: Theme.bevel-hi;
             }
             mt := TouchArea {
                 clicked => { root.touch = !root.touch; }

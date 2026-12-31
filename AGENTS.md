@@ -89,7 +89,9 @@ should also boot Pi 4 and Pi 5. Displays: both HDMI and DSI must work.
   compositor re-sends the configure when the committed size differs (bounded by `MAX_FIXUPS`).
 - Clicking the panel does not move keyboard focus, so taskbar `toggle` can tell which app is active.
 - `~/.config/rros/settings.conf` is shared with the Control Center. `rros-shell` preserves unknown keys and reads
-  `taskbar_height` (`0` = automatic) and `taskbar_text_scale` when the shell starts.
+  `taskbar_height` (`0` = automatic), `taskbar_text_scale` and `taskbar_style` (`0` flat / `1` raised 3D) when the
+  shell starts. The 3D look is border + 1px edge rectangles only — no gradients, drop-shadows or hover repaints —
+  so it costs nothing per frame; brushes are `Theme.bevel-hi`/`bevel-lo` in theme.slint.
 - Control Center app files ship in `image/files/usr/local/lib/rros-control-center/` (Slint UI + Python; the
   Slint venv is built in inner-build.sh). The Displays panel's resolution helper `apply-display-mode` is
   installed alongside, and `firstboot-setup` writes `/etc/sudoers.d/rros-display-mode` (NOPASSWD, autologin

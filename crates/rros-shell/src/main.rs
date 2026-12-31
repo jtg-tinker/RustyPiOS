@@ -56,6 +56,7 @@ struct Prefs {
     taskbar_height: f32,
     taskbar_text_scale: f32,
     taskbar_fallback_icon: i32,
+    taskbar_style: i32,
 }
 
 fn parse_prefs(text: &str) -> Prefs {
@@ -68,6 +69,7 @@ fn parse_prefs(text: &str) -> Prefs {
         taskbar_height: 0.0,
         taskbar_text_scale: 1.0,
         taskbar_fallback_icon: 0,
+        taskbar_style: 0,
     };
     for line in text.lines() {
         let Some((key, value)) = line.split_once('=') else {
@@ -97,6 +99,9 @@ fn parse_prefs(text: &str) -> Prefs {
             }
             ("taskbar_fallback_icon", v) => {
                 prefs.taskbar_fallback_icon = v.parse::<i32>().unwrap_or(0).clamp(0, 4);
+            }
+            ("taskbar_style", v) => {
+                prefs.taskbar_style = v.parse::<i32>().unwrap_or(0).clamp(0, 1);
             }
             _ => {}
         }
@@ -190,6 +195,7 @@ fn save_prefs_to(path: &Path, prefs: Prefs) {
                 "taskbar_fallback_icon",
                 prefs.taskbar_fallback_icon.to_string(),
             ),
+            ("taskbar_style", prefs.taskbar_style.to_string()),
         ],
     );
 }
@@ -515,6 +521,7 @@ fn main() -> Result<(), slint::PlatformError> {
         panel.set_dark(p.dark);
         panel.set_taskbar_height(p.taskbar_height);
         panel.set_taskbar_text_scale(p.taskbar_text_scale);
+        panel.set_taskbar_style(p.taskbar_style);
     }
 
     // --- Taskbar: grouped icon rows ------------------------------------
@@ -1150,6 +1157,11 @@ mod tests {
         let clamped = parse_prefs("taskbar_height=999\ntaskbar_text_scale=0.1\n");
         assert_eq!(clamped.taskbar_height, TASKBAR_HEIGHT_MAX);
         assert_eq!(clamped.taskbar_text_scale, TASKBAR_TEXT_SCALE_MIN);
+
+        let style = parse_prefs("taskbar_style=1\n");
+        assert_eq!(style.taskbar_style, 1);
+        assert_eq!(parse_prefs("taskbar_style=9\n").taskbar_style, 1);
+        assert_eq!(parse_prefs("").taskbar_style, 0);
     }
 
     #[test]
@@ -1170,6 +1182,7 @@ mod tests {
                 taskbar_height: 56.0,
                 taskbar_text_scale: 1.25,
                 taskbar_fallback_icon: 0,
+                taskbar_style: 1,
             },
         );
 

@@ -39,6 +39,7 @@ PANELS = [
 TASKBAR_HEIGHTS = [0, 32, 40, 48, 56, 64, 72, 80]
 TASKBAR_TEXT_SCALES = [0.75, 0.9, 1.0, 1.1, 1.25, 1.5]
 TASKBAR_FALLBACK_ICONS = ["Window", "Terminal", "Globe", "Document", "Gear"]
+TASKBAR_STYLES = ["Flat", "Raised 3D"]
 
 jobs = queue.Queue()
 
@@ -120,6 +121,9 @@ class SettingsApp(slint.load_file(APP_DIR / "ui.slint").SettingsWindow):
         self.taskbar_fallback_index = max(
             0, min(int(s.get("taskbar_fallback_icon", "0") or 0),
                    len(TASKBAR_FALLBACK_ICONS) - 1))
+        self.taskbar_style_index = max(
+            0, min(int(s.get("taskbar_style", "0") or 0),
+                   len(TASKBAR_STYLES) - 1))
         ip = backends.ipv4_addresses().split()
         self.vnc_address = f"{ip[0]}:{VNC_PORT}" if ip else f"localhost:{VNC_PORT}"
         self._settings_mtime = settings.mtime()
@@ -220,6 +224,15 @@ class SettingsApp(slint.load_file(APP_DIR / "ui.slint").SettingsWindow):
             return
         settings.set("taskbar_fallback_icon", index)
         self.taskbar_fallback_index = index
+        self._settings_mtime = settings.mtime()
+
+    @slint.callback
+    def set_taskbar_style_index(self, index):
+        index = int(index)
+        if not 0 <= index < len(TASKBAR_STYLES):
+            return
+        settings.set("taskbar_style", index)
+        self.taskbar_style_index = index
         self._settings_mtime = settings.mtime()
 
     @slint.callback
